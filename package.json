@@ -2,7 +2,7 @@
   "name": "local-ai-router",
   "displayName": "%displayName%",
   "description": "%description%",
-  "version": "0.14.1",
+  "version": "0.15.0",
   "publisher": "maohuynh",
   "license": "MIT",
   "icon": "media/icon.png",
@@ -237,6 +237,18 @@
         "title": "%command.mcpServers%",
         "category": "AI Router",
         "icon": "$(plug)"
+      },
+      {
+        "command": "localAiRouter.buildSemanticIndex",
+        "title": "%command.buildSemanticIndex%",
+        "category": "AI Router",
+        "icon": "$(database)"
+      },
+      {
+        "command": "localAiRouter.semanticSearch",
+        "title": "%command.semanticSearch%",
+        "category": "AI Router",
+        "icon": "$(search)"
       },
       {
         "command": "localAiRouter.openChatInEditor",
@@ -673,6 +685,27 @@
           "default": 60,
           "minimum": 0,
           "description": "%config.mcp.maxTools%"
+        },
+        "localAiRouter.rag.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "%config.rag.enabled%"
+        },
+        "localAiRouter.rag.embeddingModel": {
+          "type": "string",
+          "default": "nomic-embed-text",
+          "description": "%config.rag.embeddingModel%"
+        },
+        "localAiRouter.rag.include": {
+          "type": "string",
+          "default": "",
+          "description": "%config.rag.include%"
+        },
+        "localAiRouter.rag.maxFiles": {
+          "type": "number",
+          "default": 3000,
+          "minimum": 10,
+          "description": "%config.rag.maxFiles%"
         }
       }
     },

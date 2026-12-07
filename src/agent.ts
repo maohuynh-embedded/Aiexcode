@@ -7,6 +7,7 @@ import {
   checkArgs, clip, describeCall, maskObservations, needsApproval, parseTodos, Permission, replaceOnce, Todo, toolsFor, trimHistory,
 } from "./agentCore";
 import { t } from "./i18n";
+import { formatHits } from "./ragCore";
 import { findSecrets, isIgnored, redactSecrets } from "./privacy";
 import { AgentMessage, ChatMessage, estimateTokens, isConnectionError, Provider } from "./providers/types";
 import { LocalCandidate } from "./router";
@@ -77,7 +78,7 @@ function systemPrompt(root: string, lang: string, plan: boolean, local: boolean)
     "If a tool fails, read the error and try another way. When the task is done, reply with a short summary of what you changed and how to check it.",
     ...(local
       ? [
-          "Your context window is small. Do NOT read the whole project first. Start with repo_map (or file_outline for one file), then read only the line ranges you need with read_file start_line/end_line, and start writing as soon as you know enough.",
+          "Your context window is small. Do NOT read the whole project first. Start with repo_map (or file_outline for one file, or semantic_search for questions about behaviour and documents), then read only the line ranges you need with read_file start_line/end_line, and start writing as soon as you know enough.",
           "Work on one file or module at a time. Old tool outputs are removed after a few steps, so keep what you learned in todo_write notes or your messages.",
           "Keep command output short (| head -50, -q, --silent, run one test file).",
         ]
@@ -176,7 +177,7 @@ export async function runAgent(deps: AssistantDeps, sink: AnswerSink, ui: AgentU
     const bad = checkArgs(name, args);
     if (bad) return { ok: false, out: bad };
     const path = String(args.path ?? ".");
-    const uri = ["run_command", "search_text", "command_output", "stop_command", "repo_map", "read_skill"].includes(name) ? root.uri : resolveWorkspacePath(path);
+    const uri = ["run_command", "search_text", "command_output", "stop_command", "repo_map", "read_skill", "semantic_search"].includes(name) ? root.uri : resolveWorkspacePath(path);
     if (!uri) return { ok: false, out: t("{0} is outside the open workspace.", path) };
     if (online && name === "read_file" && isPrivate(uri)) {
       return { ok: false, out: t("{0} is listed in .aiignore and is never sent to Claude.", relOf(uri)) };
@@ -201,6 +202,13 @@ export async function runAgent(deps: AssistantDeps, sink: AnswerSink, ui: AgentU
         }
         const map = repoMap(files, String(args.query ?? req.question).slice(0, 300), online ? 16000 : Math.max(3000, Math.min(8000, ctxTokens / 4)));
         return { ok: true, out: map || t("No source files found.") };
+      }
+      case "semantic_search": {
+        if (!deps.rag?.enabled) return { ok: false, out: "Semantic search is turned off (localAiRouter.rag.enabled). Use repo_map and search_text." };
+        const k = Math.min(12, Math.max(1, Number(args.k ?? (online ? 8 : 5)) || 5));
+        const { hits, note } = await deps.rag.search(String(args.query), k, (p) => online && isIgnored(p, ignore), (m) => sink.status(m), signal);
+        const text = formatHits(hits, online ? 16000 : Math.max(3000, Math.min(9000, ctxTokens / 3)));
+        return { ok: true, out: (text || t("No matching passages.")) + (note ? `\n\n[${note}]` : "") + (hits.length ? "\n\n[Cite sources as path:line. Read more with read_file start_line/end_line.]" : "") };
       }
       case "read_skill": {
         const sk = deps.skills.all.find((x) => x.name === String(args.name).replace(/^\//, ""));

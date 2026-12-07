@@ -88,5 +88,11 @@
   "config.mcp.enabled": "Cho agent dùng công cụ của các MCP server (chế độ Duyệt từng bước / Tự làm). Server lấy từ .vscode/mcp.json, .mcp.json và localAiRouter.mcp.servers.",
   "config.mcp.servers": "Các MCP server cho agent, cùng định dạng `servers` của `.vscode/mcp.json`: `{ \"tên\": { \"command\": \"npx\", \"args\": [...] } }` hoặc `{ \"tên\": { \"type\": \"http\", \"url\": \"https://...\" } }`. Mỗi server hỏi một lần trước khi chạy.",
   "config.mcp.maxTools": "Số công cụ MCP tối đa đưa cho model (model local nhỏ dễ rối khi danh sách công cụ dài).",
-  "command.openChatInEditor": "Mở chat trong tab editor"
+  "command.openChatInEditor": "Mở chat trong tab editor",
+  "command.buildSemanticIndex": "Tạo chỉ mục tìm kiếm theo nghĩa (RAG)",
+  "command.semanticSearch": "Tìm trong project theo nghĩa (RAG)",
+  "config.rag.enabled": "Tìm kiếm theo nghĩa (RAG): agent có thể tìm trong code, tài liệu và PDF theo nghĩa bằng tool semantic_search. Chỉ mục được tạo trên máy và lưu riêng cho từng workspace.",
+  "config.rag.embeddingModel": "Model embedding trên server local (Ollama: chạy `ollama pull <tên>`). nomic-embed-text cho tiếng Anh, bge-m3 hoặc qwen3-embedding:0.6b cho tài liệu tiếng Việt hoặc trộn Anh–Việt. Đổi model sẽ tạo lại chỉ mục. Không có model thì chỉ tìm theo từ khóa.",
+  "config.rag.include": "Glob các file cần lập chỉ mục (để trống: mã nguồn, md/txt/rst, file cấu hình và PDF). PDF cần pdftotext (poppler).",
+  "config.rag.maxFiles": "Số file tối đa được lập chỉ mục."
 }

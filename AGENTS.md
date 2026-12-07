@@ -15,7 +15,7 @@ VS Code extension that answers coding questions with local AI first (Ollama, LM 
 - src/router.ts – local vs Claude decision; src/assistant.ts – runs a question (runJob)
 - src/agent.ts + agentCore.ts – agent loop and tools; src/checkpoints.ts – undo/rewind
 - src/chatView.ts – chat host (webview provider); src/webview/chat.ts – chat UI (browser code, no Node APIs)
-- src/skills*.ts, mentions*.ts, slashCore.ts, mcp*.ts, shell*.ts, repoMapCore.ts, compactCore.ts
+- src/skills*.ts, mentions*.ts, slashCore.ts, mcp*.ts, shell*.ts, repoMapCore.ts, rag*.ts (semantic index), compactCore.ts
 - l10n/ – UI translations; package.nls*.json – settings/command texts; .ai-skills/ – skills for the AI
 
 ## Conventions

@@ -3,6 +3,7 @@ import { answerLang, ask, AssistantDeps, prices } from "./assistant";
 import { ChatView } from "./chatView";
 import { ProcessManager } from "./shell";
 import { McpManager } from "./mcp";
+import { SemanticIndex } from "./rag";
 import { registerProposalProvider } from "./apply";
 import { setTranslator, t } from "./i18n";
 import { DEFAULT_PATTERNS, parseIgnoreFile } from "./privacy";
@@ -118,8 +119,16 @@ export function activate(context: vscode.ExtensionContext): void {
   void skills.reload();
   const shell = new ProcessManager();
   const mcp = new McpManager(context, log);
-  context.subscriptions.push(shell, mcp);
-  const deps: AssistantDeps = { claude, usage, log, locals: localCandidates, ignorePatterns, skills, sink: () => chatView.reveal(), shell, mcp };
+  // Embeddings come from the first local server that is online (Ollama preferred).
+  const embedEndpoint = () => {
+    const online = entries.filter((e) => e.provider.location === "local" && e.status.state === "online");
+    const kindOf = (p: Provider) => (p as unknown as { kind?: string }).kind;
+    const e = online.find((x) => kindOf(x.provider) === "ollama") ?? online.find((x) => kindOf(x.provider) === "openai");
+    return e ? { kind: kindOf(e.provider) === "ollama" ? ("ollama" as const) : ("openai" as const), baseUrl: (e.provider as unknown as { baseUrl: string }).baseUrl } : undefined;
+  };
+  const rag = new SemanticIndex(context.storageUri ?? context.globalStorageUri, embedEndpoint, log);
+  context.subscriptions.push(shell, mcp, rag);
+  const deps: AssistantDeps = { claude, usage, log, locals: localCandidates, ignorePatterns, skills, sink: () => chatView.reveal(), shell, mcp, rag };
   chatView.setDeps(deps);
 
   // VS Code's own Chat: models in the model picker, and the @router participant.
@@ -210,6 +219,44 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand("localAiRouter.refresh", refresh),
     vscode.commands.registerCommand("localAiRouter.openChat", () => chatView.reveal()),
     vscode.commands.registerCommand("localAiRouter.mcpServers", () => mcp.showStatus()),
+    vscode.commands.registerCommand("localAiRouter.buildSemanticIndex", async () => {
+      const summary = await vscode.window.withProgress(
+        { location: vscode.ProgressLocation.Notification, title: t("Building the semantic index"), cancellable: true },
+        (progress, token) => {
+          const ac = new AbortController();
+          token.onCancellationRequested(() => ac.abort());
+          return rag.update((m) => progress.report({ message: m }), ac.signal, true);
+        },
+      );
+      vscode.window.showInformationMessage(summary);
+    }),
+    vscode.commands.registerCommand("localAiRouter.semanticSearch", async () => {
+      const q = await vscode.window.showInputBox({ prompt: t("Search the project by meaning"), placeHolder: t("e.g. where is the CAN timeout handled") });
+      if (!q) return;
+      const { hits, note } = await vscode.window.withProgress(
+        { location: vscode.ProgressLocation.Notification, title: t("Searching...") },
+        (progress) => rag.search(q, 12, () => false, (m) => progress.report({ message: m })),
+      );
+      if (note) vscode.window.showWarningMessage(note);
+      const pick = await vscode.window.showQuickPick(
+        hits.map((h) => ({
+          label: `${h.path}:${h.start}`,
+          description: h.label,
+          detail: h.text.replace(/\s+/g, " ").slice(0, 160),
+          hit: h,
+        })),
+        { placeHolder: hits.length ? q : t("No matching passages.") },
+      );
+      if (!pick) return;
+      const root = vscode.workspace.workspaceFolders?.[0];
+      if (!root) return;
+      const uri = vscode.Uri.joinPath(root.uri, pick.hit.path);
+      if (uri.path.toLowerCase().endsWith(".pdf")) return void vscode.commands.executeCommand("vscode.open", uri);
+      const doc = await vscode.window.showTextDocument(uri);
+      const pos = new vscode.Position(pick.hit.start - 1, 0);
+      doc.selection = new vscode.Selection(pos, pos);
+      doc.revealRange(new vscode.Range(pos, pos), vscode.TextEditorRevealType.AtTop);
+    }),
     vscode.commands.registerCommand("localAiRouter.openChatInEditor", () => chatView.openInEditor()),
     vscode.commands.registerCommand("localAiRouter.showSkills", () => skills.show()),
     vscode.commands.registerCommand("localAiRouter.openSkillsFolder", () => skills.openFolder()),

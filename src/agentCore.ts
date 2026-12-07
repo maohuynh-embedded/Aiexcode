@@ -7,7 +7,7 @@ import type { AgentMessage, ToolSpec } from "./providers/types";
  */
 export type Permission = "ask" | "plan" | "manual" | "auto";
 
-export const READ_TOOLS = new Set(["list_dir", "read_file", "search_text", "todo_write", "repo_map", "file_outline", "read_skill"]);
+export const READ_TOOLS = new Set(["list_dir", "read_file", "search_text", "todo_write", "repo_map", "file_outline", "read_skill", "semantic_search"]);
 export const WRITE_TOOLS = new Set(["write_file", "edit_file", "make_dir"]);
 
 export const TOOLS: ToolSpec[] = [
@@ -21,6 +21,19 @@ export const TOOLS: ToolSpec[] = [
         path: { type: "string", description: "Folder to map (default: project root)." },
         query: { type: "string", description: "Words to rank matching files first." },
       },
+    },
+  },
+  {
+    name: "semantic_search",
+    description:
+      "Search the project's code, documents and PDFs by meaning (RAG: embeddings + keywords). Returns the few most relevant passages with path:lines. Use it for questions like 'where is X handled' or 'what does the spec say about Y'; use search_text for exact names.",
+    parameters: {
+      type: "object",
+      properties: {
+        query: { type: "string", description: "What you are looking for, in natural language (any language)." },
+        k: { type: "integer", description: "Number of passages (default 5, max 12)." },
+      },
+      required: ["query"],
     },
   },
   {
@@ -256,6 +269,8 @@ export function describeCall(tool: string, args: Record<string, unknown>): strin
       return `${p || "."}${args.query ? ` "${String(args.query)}"` : ""}`;
     case "file_outline":
       return p;
+    case "semantic_search":
+      return `"${String(args.query ?? "")}"`;
     case "read_skill":
       return `${String(args.name ?? "")}${args.part ? ` #${String(args.part)}` : ""}`;
     case "read_file":

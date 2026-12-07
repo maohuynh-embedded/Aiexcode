@@ -106,6 +106,16 @@ Model local có context nhỏ, nên agent làm giống Aider và SWE-agent:
 - Prompt cho model local yêu cầu xem bản đồ trước, đọc theo khoảng dòng, viết sớm; skill **local-context-budget** luôn được thêm vào khi agent chạy local (nếu bạn có skill này).
 - **Chi tiết skill khi cần**: thư mục skill có thể có `reference.md` cạnh `SKILL.md`. Nội dung được thêm khi còn ngân sách (`skills.maxTokensLocal`, nay là 2500), phần còn lại agent đọc bằng công cụ `read_skill`.
 
+## Tìm kiếm theo nghĩa (RAG)
+
+Agent có tool **semantic_search**: tìm vài đoạn code, tài liệu Markdown/text và PDF trả lời đúng câu hỏi, nên model local không phải đọc cả file.
+- Chỉ mục được tạo trên máy khi cần lần đầu (hoặc bằng lệnh **AI Router: Tạo chỉ mục tìm kiếm theo nghĩa (RAG)**) và lưu riêng cho từng workspace; chỉ file thay đổi mới được lập chỉ mục lại.
+- Tìm kiếm kết hợp: embedding từ server local cộng với từ khóa BM25, gộp bằng reciprocal rank fusion (từ khóa bắt đúng các mã như `SWS_Com_00123` hay mã DTC).
+- Model embedding: `ollama pull nomic-embed-text` (tiếng Anh) hoặc `ollama pull bge-m3` / `qwen3-embedding:0.6b` (tiếng Việt và tài liệu trộn), rồi đặt `localAiRouter.rag.embeddingModel`. Không có model thì chỉ tìm theo từ khóa.
+- PDF cần `pdftotext` (macOS: `brew install poppler`; Windows: poppler for Windows trong PATH). Kết quả ghi rõ số trang.
+- Lệnh **AI Router: Tìm trong project theo nghĩa (RAG)** để tự tìm và nhảy tới kết quả.
+- Cài đặt: `rag.enabled`, `rag.embeddingModel`, `rag.include` (glob), `rag.maxFiles`. File trong `.aiignore` không bao giờ được gửi cho Claude.
+
 ## Lệnh chạy lâu và MCP server
 
 - Lệnh do agent chạy hiện output **trực tiếp** trong thẻ công cụ, kèm nút **■ Dừng** và **⇲ Chạy nền**. Lệnh chạy lâu hơn `localAiRouter.agent.commandTimeoutSec` (120 giây) được chuyển sang chạy nền thay vì bị tắt. Agent cũng tự chạy nền dev server, watcher, đọc output mới (`command_output`) và dừng chúng (`stop_command`). Các lệnh chạy nền hiện phía trên ô nhập, mỗi lệnh có nút dừng; tất cả dừng khi đóng cửa sổ.

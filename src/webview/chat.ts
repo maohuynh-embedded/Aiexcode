@@ -384,7 +384,7 @@ function continueAnswer() {
 }
 
 const TOOL_ICON: Record<string, string> = {
-  list_dir: "📁", read_file: "📄", search_text: "🔎", write_file: "✏️", edit_file: "✏️", make_dir: "📁", run_command: "▶", command_output: "📜", stop_command: "■",
+  list_dir: "📁", read_file: "📄", search_text: "🔎", semantic_search: "🧭", write_file: "✏️", edit_file: "✏️", make_dir: "📁", run_command: "▶", command_output: "📜", stop_command: "■",
 };
 function toolCard(m: { id: string; name: string; summary: string; ok?: boolean; output?: string }, live = false): HTMLElement {
   const el = document.createElement("details");
