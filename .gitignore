@@ -7,3 +7,5 @@ out/
 .env
 .env.*
 media/chat.js
+release/vsix/
+release/skills/

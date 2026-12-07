@@ -5,8 +5,7 @@ tsconfig.json
 .gitignore
 **/*.map
 test
-PLAN.md
-COMPARISON.md
+release
 *.vsix
 .ai-skills
 .ai-commands
