@@ -43,6 +43,8 @@ export interface AssistantDeps {
   shell: import("./shell").ProcessManager;
   /** Tools of the configured MCP servers. */
   mcp?: import("./mcp").McpManager;
+  /** Semantic index of the workspace (RAG). */
+  rag?: import("./rag").SemanticIndex;
 }
 
 export type Mode = "auto" | "local" | "online";

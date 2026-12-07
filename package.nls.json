@@ -88,5 +88,11 @@
   "config.mcp.enabled": "Offer the tools of MCP servers to the agent (Manual / Auto-run). Servers come from .vscode/mcp.json, .mcp.json and localAiRouter.mcp.servers.",
   "config.mcp.servers": "MCP servers for the agent, same format as `.vscode/mcp.json` `servers`: `{ \"name\": { \"command\": \"npx\", \"args\": [...] } }` or `{ \"name\": { \"type\": \"http\", \"url\": \"https://...\" } }`. Each server asks once before it starts.",
   "config.mcp.maxTools": "At most this many MCP tools are offered to the model (small local models get confused by long tool lists).",
-  "command.openChatInEditor": "Open chat in editor tab"
+  "command.openChatInEditor": "Open chat in editor tab",
+  "command.buildSemanticIndex": "Build semantic index (RAG)",
+  "command.semanticSearch": "Search project by meaning (RAG)",
+  "config.rag.enabled": "Semantic search (RAG): the agent can search code, documents and PDFs by meaning with the semantic_search tool. The index is built locally and stored per workspace.",
+  "config.rag.embeddingModel": "Embedding model on the local server (Ollama: run `ollama pull <name>`). nomic-embed-text for English, bge-m3 or qwen3-embedding:0.6b for Vietnamese and mixed documents. Changing it rebuilds the index. Without it, search uses keywords only.",
+  "config.rag.include": "Glob of the files to index (empty: source code, md/txt/rst, config files and PDFs). PDFs need pdftotext (poppler).",
+  "config.rag.maxFiles": "At most this many files are indexed."
 }

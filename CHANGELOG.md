@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.15.0
+- Semantic search (RAG): `semantic_search` agent tool over code, documents and PDFs; hybrid embeddings (Ollama `/api/embed` or OpenAI-compatible `/v1/embeddings`) + BM25 with rank fusion; incremental index per workspace; commands "Build semantic index" and "Search project by meaning"; settings `localAiRouter.rag.*`.
+- New skill rag-retrieval (with reference: Python RAG, BM25/RRF, chunking specs and datasheets, evaluation, model choice).
+
 ## 0.14.1
 - AGENTS.md for this repository; `/init` writes a shorter, fact-checked AGENTS.md (300-600 tokens).
 - New skills: agents-md (with template and examples), ai-agent-task-guide.

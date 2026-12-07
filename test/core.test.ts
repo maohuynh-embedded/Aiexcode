@@ -8,6 +8,7 @@ import { inspect, benchmark } from "../src/profiler";
 import { route, pickLocal, looksPoor, LocalCandidate, RouterSettings } from "../src/router";
 import { isIgnored, findSecrets, redactSecrets, DEFAULT_PATTERNS } from "../src/privacy";
 import { compressContext } from "../src/compress";
+import { chunkText, chunkPdf, bm25, tokenize, rrf, hybridSearch, normalize, encodeVec, decodeVec, formatHits } from "../src/ragCore";
 
 const servers: http.Server[] = [];
 after(() => servers.forEach((s) => s.close()));
@@ -739,4 +740,54 @@ test("context: observation masking in batches, outlines, repo map, skill details
   const r = renderSkills2([sk], 1500, { canReadMore: true });
   assert.ok(r.includes("#### Details") && r.includes("[...details cut]") && r.includes('read_skill with name "tdd"'));
   assert.ok(!renderSkills2([{ ...sk, reference: "small detail" }], 1500).includes("read_skill"));
+});
+
+test("rag: code is chunked on function boundaries with line numbers", () => {
+  const fns = Array.from({ length: 40 }, (_, i) => `export function fn${i}(a: number) {\n  const x = a * ${i};\n  return x + 1;\n}\n`).join("\n");
+  const chunks = chunkText("src/a.ts", fns);
+  assert.ok(chunks.length >= 2);
+  assert.equal(chunks[0].start, 1);
+  for (const c of chunks) {
+    assert.ok(c.text.length <= 2400);
+    assert.ok(/^export function/.test(c.text));
+  }
+  const last = chunks[chunks.length - 1];
+  assert.equal(last.end, fns.split("\n").length);
+});
+
+test("rag: prose splits on headings and long text is cut with overlap", () => {
+  const doc = "# Intro\n" + "word ".repeat(100) + "\n\n## 4.2 Timeouts\nP2 server timeout is 50 ms.\n";
+  const chunks = chunkText("spec.md", doc);
+  assert.ok(chunks.some((c) => c.text.includes("P2 server timeout")));
+  const big = Array.from({ length: 300 }, (_, i) => `line ${i} ` + "x".repeat(60)).join("\n");
+  const parts = chunkText("notes.txt", big);
+  assert.ok(parts.length > 3);
+  assert.ok(parts.every((c) => c.text.length <= 2400));
+  assert.ok(parts[1].start <= parts[0].end, "overlap");
+  const pdf = chunkPdf("d.pdf", "page one text\fpage two text");
+  assert.deepEqual(pdf.map((c) => c.label), ["page 1", "page 2"]);
+});
+
+test("rag: tokenizer, BM25, RRF and hybrid search", () => {
+  assert.deepEqual(tokenize("readFile CAN_timeout Thời gian"), ["read", "file", "can", "timeout", "thời", "gian"]);
+  const docs = ["the can bus timeout handler", "uart driver init", "can can can timeout"].map(tokenize);
+  const s = bm25(docs, "timeout");
+  assert.equal(s[1], 0);
+  assert.ok(s[0] > 0 && s[2] > 0);
+  assert.deepEqual(rrf([[1, 2, 3], [3, 1]]).slice(0, 2), [1, 3]);
+  const chunks = [
+    { path: "a.c", tokens: tokenize("uart init"), vec: normalize([1, 0]) },
+    { path: "b.c", tokens: tokenize("can bus timeout"), vec: normalize([0, 1]) },
+    { path: "c.c", tokens: tokenize("watchdog reset"), vec: normalize([0.1, 0.9]) },
+  ];
+  // keyword-only
+  assert.deepEqual(hybridSearch(chunks, "timeout", undefined, 3), [1]);
+  // the vector brings in the paraphrase (c.c) that has no keyword in common
+  const r = hybridSearch(chunks, "timeout", normalize([0, 1]), 3);
+  assert.equal(r[0], 1);
+  assert.ok(r.includes(2));
+  const v = normalize([3, 4]);
+  assert.deepEqual(Array.from(decodeVec(encodeVec(v))), Array.from(v));
+  const out = formatHits([{ path: "b.c", start: 3, end: 9, text: "body", label: "page 2" }], 1000);
+  assert.ok(out.startsWith("── b.c:3-9 (page 2)"));
 });

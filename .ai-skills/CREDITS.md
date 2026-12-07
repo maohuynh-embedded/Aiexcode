@@ -14,7 +14,7 @@ cortex-m-hardfault-debugging, can-bus-and-uds, iso-26262, iso-21434, automotive-
 quality-problem-solving, software-design-architecture, uml-sysml-diagrams, reading-diagrams-and-schematics,
 state-machine-design, security-testing-pentest, embedded-automotive-security-testing, security-scanning-sast,
 data-decoding, binary-and-firmware-analysis, python-tooling, bash-scripting, windows-batch-powershell, test-automation,
-recurring-problem-prevention, log-analysis, unit-test-framework, agents-md, ai-agent-task-guide, vscode-extension-dev) are written for this project.
+recurring-problem-prevention, log-analysis, unit-test-framework, agents-md, ai-agent-task-guide, rag-retrieval, vscode-extension-dev) are written for this project.
 
 Security testing skills are for systems you own or are authorized to test.
 

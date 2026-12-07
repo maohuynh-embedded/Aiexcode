@@ -106,6 +106,16 @@ Local models have small context windows, so the agent works like Aider and SWE-a
 - The local system prompt tells the model to map first, read by line range, and write early; the **local-context-budget** skill is always added for local agent runs when you have it.
 - **Skill details on demand**: a skill folder can hold `reference.md` next to `SKILL.md`. Its text is added while the skill budget allows (`skills.maxTokensLocal`, now 2500), and the agent can read the rest with the `read_skill` tool.
 
+## Semantic search (RAG)
+
+The agent has a **semantic_search** tool: it finds the few passages of code, Markdown/text documents and PDFs that answer a question, so a local model does not need to read whole files.
+- The index is built on your machine the first time it is needed (or with **AI Router: Build semantic index (RAG)**) and stored per workspace; only changed files are re-indexed.
+- Search is hybrid: embeddings from your local server plus BM25 keywords, merged by reciprocal rank fusion (keywords catch exact IDs such as `SWS_Com_00123` or DTC codes).
+- Embedding model: `ollama pull nomic-embed-text` (English) or `ollama pull bge-m3` / `qwen3-embedding:0.6b` (Vietnamese and mixed), then set `localAiRouter.rag.embeddingModel`. Without one, search falls back to keywords only.
+- PDFs need `pdftotext` (macOS: `brew install poppler`; Windows: poppler for Windows on PATH). Results carry the page.
+- **AI Router: Search project by meaning (RAG)** lets you search yourself and jump to the result.
+- Settings: `rag.enabled`, `rag.embeddingModel`, `rag.include` (glob), `rag.maxFiles`. Files in `.aiignore` are never returned to Claude.
+
 ## Long-running commands and MCP servers
 
 - Commands the agent runs show their output **live** in the tool card, with **■ Stop** and **⇲ Run in background**. A command that runs longer than `localAiRouter.agent.commandTimeoutSec` (120 s) is moved to the background instead of being killed. The agent can also start dev servers and watchers in the background itself, read their new output (`command_output`) and stop them (`stop_command`). Running background commands are listed above the input, each with a stop button; all of them stop when the window closes.
