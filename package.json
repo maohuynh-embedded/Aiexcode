@@ -2,7 +2,7 @@
   "name": "local-ai-router",
   "displayName": "%displayName%",
   "description": "%description%",
-  "version": "0.13.0",
+  "version": "0.14.0",
   "publisher": "maohuynh",
   "license": "MIT",
   "icon": "media/icon.png",
@@ -571,7 +571,7 @@
         },
         "localAiRouter.skills.maxTokensLocal": {
           "type": "number",
-          "default": 1500,
+          "default": 2500,
           "minimum": 0,
           "description": "%config.skills.maxTokensLocal%"
         },

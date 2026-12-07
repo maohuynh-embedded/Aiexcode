@@ -709,3 +709,34 @@ test("skills: every word of a long description is matched", () => {
   const w = words("Find the root cause of a bug, error, failing test or unexpected behavior before fixing; debug, lỗi, sửa lỗi, crash");
   assert.ok(w.includes("crash") && w.includes("sua") && w.includes("loi"));
 });
+
+import { maskObservations } from "../src/agentCore";
+import { outline, repoMap } from "../src/repoMapCore";
+import { renderSkills as renderSkills2 } from "../src/skillsCore";
+
+test("context: observation masking in batches, outlines, repo map, skill details", () => {
+  const big = "x".repeat(500);
+  const msgs: any[] = [{ role: "system", content: "s" }, { role: "user", content: "u" }];
+  for (let i = 0; i < 6; i++) msgs.push({ role: "assistant", content: "", toolCalls: [] }, { role: "tool", toolCallId: String(i), name: "read_file", content: big + i });
+  assert.equal(maskObservations(msgs, 3, 3), msgs); // 6 <= 3 + 3: unchanged, prompt cache stays valid
+  msgs.push({ role: "tool", toolCallId: "6", name: "read_file", content: big });
+  const m = maskObservations(msgs, 3, 3);
+  const tools = m.filter((x: any) => x.role === "tool");
+  assert.equal(tools.filter((x: any) => x.content.startsWith("[old output removed")).length, 4);
+  assert.equal(tools[6].content, big);
+  assert.equal(maskObservations(m, 3, 3), m); // already masked: stable
+
+  const ts = "import x from 'y';\nexport function foo(a: string): number {\n  return 1;\n}\nexport class Bar {\n  private baz(n: number): void {\n  }\n}\nexport interface Q { a: 1 }\nexport const f = async (x: number) => x;\n";
+  const o = outline("src/a.ts", ts);
+  assert.deepEqual(o.map((l) => l.trim().split(": ")[0]), ["2", "5", "6", "9", "10"]);
+  const c = "#include <stdint.h>\nstatic uint8_t crc8(const uint8_t *p, uint32_t n)\n{\n  if (n == 0) return 0;\n}\ntypedef struct Frame {\n} Frame;\nvoid can_send(Frame *f);\n#define MAX(a,b) ((a)>(b)?(a):(b))\n";
+  assert.deepEqual(outline("drv/can.c", c).map((l) => l.trim().split(": ")[0]), ["2", "6", "8", "9"]);
+  const map = repoMap([{ path: "src/a.ts", text: ts }, { path: "drv/can.c", text: c }], "can crc", 400);
+  assert.ok(map.startsWith("drv/can.c (10 lines)"));
+  assert.ok(repoMap([{ path: "src/a.ts", text: ts }], "", 20).includes("src/a.ts"));
+
+  const sk: any = { name: "tdd", description: "d", body: "short", path: "p", source: "claude", always: false, reference: "R".repeat(20000) };
+  const r = renderSkills2([sk], 1500, { canReadMore: true });
+  assert.ok(r.includes("#### Details") && r.includes("[...details cut]") && r.includes('read_skill with name "tdd"'));
+  assert.ok(!renderSkills2([{ ...sk, reference: "small detail" }], 1500).includes("read_skill"));
+});

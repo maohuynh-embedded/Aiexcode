@@ -125,6 +125,19 @@ export class SkillLibrary implements vscode.Disposable {
         const text = new TextDecoder().decode(await vscode.workspace.fs.readFile(uri));
         const skill = parseSkill(uri.fsPath, text);
         if (!skill) continue;
+        if (/[\\/]skill\.md$/i.test(uri.fsPath)) {
+          // Progressive disclosure: reference.md (or REFERENCE.md) next to SKILL.md holds the long version.
+          for (const n of ["reference.md", "REFERENCE.md", "Reference.md"]) {
+            try {
+              const ref = vscode.Uri.joinPath(uri, "..", n);
+              const bytes = await vscode.workspace.fs.readFile(ref);
+              if (bytes.length <= MAX_BYTES) skill.reference = new TextDecoder().decode(bytes);
+              break;
+            } catch {
+              // none
+            }
+          }
+        }
         // Same name twice: the first (the project's own) wins; later ones get a suffix.
         let name = skill.name;
         for (let i = 2; skills.some((x) => x.name === name); i++) name = `${skill.name}-${i}`;

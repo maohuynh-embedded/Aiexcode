@@ -73,7 +73,7 @@ export function pickSkills(deps: AssistantDeps, question: string, language?: str
 }
 
 function skillBudget(location: "local" | "online"): number {
-  return location === "local" ? cfg().get<number>("skills.maxTokensLocal", 1500) : cfg().get<number>("skills.maxTokensOnline", 6000);
+  return location === "local" ? cfg().get<number>("skills.maxTokensLocal", 2500) : cfg().get<number>("skills.maxTokensOnline", 6000);
 }
 
 export interface Gathered {

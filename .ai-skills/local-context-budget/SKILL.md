@@ -1,16 +1,15 @@
 ---
 name: local-context-budget
-description: Work inside a small context window (local AI): analyze a large project, many files, whole codebase; phân tích dự án lớn, nhiều file, toàn bộ project, thiếu context
+description: Work inside a small context window with a local AI on a large project: map the code first, read only the needed lines, one module at a time; use for analyze, explore, write tests, refactor or document a whole project, many files, codebase; phân tích dự án lớn, nhiều file, toàn bộ project, thiếu context, đầy context, timeout
 ---
-Local models have a small context window. Long tool outputs fill it and the server may stop ("fetch failed", out of memory). Work like this:
+Your context is small (often 8k–32k tokens). Reading every file first fills it and the run fails ("fetch failed", timeout, 90 % context). Follow this order:
 
-1. **Map before reading.** `list_dir` the root and the folders you need. Read README/AGENTS.md/package.json first, not every source file.
-2. **Search, then read slices.** Use `search_text` to find the symbol or text, then `read_file` with `start_line`/`end_line` around the hit (about 80 lines). Never read a whole file over ~300 lines unless you must edit all of it.
-3. **One area at a time.** Split a big request ("analyze/test the whole project") into parts: one module or folder per step. Finish and summarize a part before opening the next.
-4. **Keep notes short.** After reading a file, keep only what matters (names, signatures, the bug line). Do not repeat file contents in your reply.
-5. **Small outputs from commands.** Add `| head -50`, `--silent`, `-q`, or run one test file instead of the whole suite. For big logs, grep for `error|fail`.
-6. **Track the plan** with todo_write so you can continue after the history is shortened.
-7. **Write in small edits.** Prefer `edit_file` with a short unique `old_text` over rewriting large files.
-8. If the task really needs everything at once, say so and suggest Claude (online) or a larger context model.
+1. **Map, don't read**: call `repo_map` (whole project) or `repo_map` with `path` = one folder and `query` = words of the task. It returns each file with its functions and line numbers.
+2. **Pick 1–3 files** that matter for the *current* step. For a big file call `file_outline`, then `read_file` with `start_line`/`end_line` (about 40–120 lines around the function you need).
+3. **Write early**: as soon as you know the API of the code you test/change, create the file. Don't collect everything first.
+4. **One module per step**: finish (write → run → fix) one module before opening the next. Keep a `todo_write` list: one item per module.
+5. **Notes over memory**: old tool outputs are removed after a few steps. Put the facts you will need again (function names, signatures, commands) in the todo item text or your message.
+6. **Short command output**: `| head -40`, `-q`, run one test file.
+7. If the task truly needs the whole project at once, say so and suggest Claude.
 
-Budget guide for an 8k–32k context: at most 3–4 file slices in view at once; summarize, then move on.
+Details and examples: read_skill "local-context-budget".

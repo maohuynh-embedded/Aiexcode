@@ -7,10 +7,36 @@ import type { AgentMessage, ToolSpec } from "./providers/types";
  */
 export type Permission = "ask" | "plan" | "manual" | "auto";
 
-export const READ_TOOLS = new Set(["list_dir", "read_file", "search_text", "todo_write"]);
+export const READ_TOOLS = new Set(["list_dir", "read_file", "search_text", "todo_write", "repo_map", "file_outline", "read_skill"]);
 export const WRITE_TOOLS = new Set(["write_file", "edit_file", "make_dir"]);
 
 export const TOOLS: ToolSpec[] = [
+  {
+    name: "repo_map",
+    description:
+      "Map of the code: each source file with its functions, classes and types (signatures with line numbers). Use it first to find where things are, instead of reading many files.",
+    parameters: {
+      type: "object",
+      properties: {
+        path: { type: "string", description: "Folder to map (default: project root)." },
+        query: { type: "string", description: "Words to rank matching files first." },
+      },
+    },
+  },
+  {
+    name: "read_skill",
+    description: "Read the detailed guide (reference) of one of the user's skills, in parts of about 6000 characters.",
+    parameters: {
+      type: "object",
+      properties: { name: { type: "string" }, part: { type: "number", description: "1, 2, ... (default 1)" } },
+      required: ["name"],
+    },
+  },
+  {
+    name: "file_outline",
+    description: "Signatures (functions, classes, types) of one file with line numbers, without the bodies. Then read only the lines you need.",
+    parameters: { type: "object", properties: { path: { type: "string" } }, required: ["path"] },
+  },
   {
     name: "list_dir",
     description: "List files and folders in a directory of the project. Folders end with '/'.",
@@ -202,12 +228,36 @@ export function trimHistory(messages: AgentMessage[], maxChars: number, keep = 4
   return out;
 }
 
+const MASKED = "[old output removed to save context";
+
+/**
+ * Observation masking (as in SWE-agent; "The Complexity Trap", NeurIPS 2025): keep the newest `keep`
+ * tool outputs and replace older ones with a short note. It runs in batches of `batch`, so the start of
+ * the conversation stays the same for several steps and local servers can reuse their prompt cache.
+ */
+export function maskObservations(messages: AgentMessage[], keep: number, batch: number): AgentMessage[] {
+  const idx = messages.map((m, i) => (m.role === "tool" && !m.content.startsWith(MASKED) && m.content.length > 200 ? i : -1)).filter((i) => i >= 0);
+  if (idx.length <= keep + batch) return messages;
+  const out = [...messages];
+  for (const i of idx.slice(0, idx.length - keep)) {
+    const m = out[i] as Extract<AgentMessage, { role: "tool" }>;
+    out[i] = { ...m, content: `${MASKED}: ${m.content.length} characters from ${m.name}; call it again if you still need it]` };
+  }
+  return out;
+}
+
 /** One-line summary of a tool call for the chat card. */
 export function describeCall(tool: string, args: Record<string, unknown>): string {
   const p = String(args.path ?? "");
   switch (tool) {
     case "list_dir":
       return p || ".";
+    case "repo_map":
+      return `${p || "."}${args.query ? ` "${String(args.query)}"` : ""}`;
+    case "file_outline":
+      return p;
+    case "read_skill":
+      return `${String(args.name ?? "")}${args.part ? ` #${String(args.part)}` : ""}`;
     case "read_file":
       return args.start_line ? `${p}:${args.start_line}-${args.end_line ?? ""}` : p;
     case "search_text":

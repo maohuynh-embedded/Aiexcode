@@ -1,4 +1,4 @@
-# Local AI Router (bản thử nghiệm 0.13.0)
+# Local AI Router (bản thử nghiệm 0.14.0)
 
 **Tiếng Việt** · English: see `README.md`
 
@@ -98,6 +98,14 @@ Agent cần model gọi được tool: model local như qwen3, qwen2.5, llama3.1
 - **Lệnh riêng:** file Markdown trong `.ai-commands/` (dự án) hoặc `~/.ai-router/commands/` thành lệnh `/tên-file`. Front matter tùy chọn: `description:` và `permission: ask|plan|manual|auto`. `$ARGUMENTS` được thay bằng nội dung gõ sau lệnh.
 - **↑ / ↓** khi ô nhập trống để gọi lại tin nhắn trước.
 
+## Dự án lớn với model local
+
+Model local có context nhỏ, nên agent làm giống Aider và SWE-agent:
+- **repo_map** đưa cho model danh sách file kèm hàm và số dòng (giống repository map của Aider, dùng regex), **file_outline** làm vậy cho một file. Đọc file lớn mà không ghi dòng thì nhận dàn ý và 60 dòng đầu.
+- **Che output cũ**: chỉ 3 kết quả công cụ mới nhất được giữ nguyên; cái cũ hơn thành một dòng ghi chú, che theo lô để Ollama dùng lại được prompt cache. Nghiên cứu “The Complexity Trap” (NeurIPS 2025) cho thấy cách này hiệu quả ngang tóm tắt bằng LLM mà rẻ hơn nhiều.
+- Prompt cho model local yêu cầu xem bản đồ trước, đọc theo khoảng dòng, viết sớm; skill **local-context-budget** luôn được thêm vào khi agent chạy local (nếu bạn có skill này).
+- **Chi tiết skill khi cần**: thư mục skill có thể có `reference.md` cạnh `SKILL.md`. Nội dung được thêm khi còn ngân sách (`skills.maxTokensLocal`, nay là 2500), phần còn lại agent đọc bằng công cụ `read_skill`.
+
 ## Lệnh chạy lâu và MCP server
 
 - Lệnh do agent chạy hiện output **trực tiếp** trong thẻ công cụ, kèm nút **■ Dừng** và **⇲ Chạy nền**. Lệnh chạy lâu hơn `localAiRouter.agent.commandTimeoutSec` (120 giây) được chuyển sang chạy nền thay vì bị tắt. Agent cũng tự chạy nền dev server, watcher, đọc output mới (`command_output`) và dừng chúng (`stop_command`). Các lệnh chạy nền hiện phía trên ô nhập, mỗi lệnh có nút dừng; tất cả dừng khi đóng cửa sổ.
@@ -114,7 +122,7 @@ AI Router cũng chạy trong khung Chat sẵn có của VS Code (cần VS Code 1
 
 ## Skill
 
-- **Bộ skill:** thư mục `.ai-skills/` của repo này có 44 skill ngắn viết cho model local nhỏ (debug, TDD, kế hoạch, review, C nhúng, MISRA, RTOS, HardFault, CAN/UDS, ISO 26262, ISO/SAE 21434, ASPICE, AUTOSAR, yêu cầu, 8D/FMEA, PDF, thiết kế và sơ đồ, kiểm thử bảo mật có phép, giải mã dữ liệu, phân tích firmware, tool Python/Bash/Batch, tự động hóa test, phân tích log). Chép vào `~/.ai-router/skills/` để dùng cho mọi project. Nguồn và license: `.ai-skills/CREDITS.md`.
+- **Bộ skill:** thư mục `.ai-skills/` của repo này có 45 skill ngắn viết cho model local nhỏ (debug, TDD, kế hoạch, review, C nhúng, MISRA, RTOS, HardFault, CAN/UDS, ISO 26262, ISO/SAE 21434, ASPICE, AUTOSAR, yêu cầu, 8D/FMEA, PDF, thiết kế và sơ đồ, kiểm thử bảo mật có phép, giải mã dữ liệu, phân tích firmware, tool Python/Bash/Batch, tự động hóa test, phân tích log). Chép vào `~/.ai-router/skills/` để dùng cho mọi project. Nguồn và license: `.ai-skills/CREDITS.md`.
 
 Chép các skill bạn đang dùng với Claude, Codex/OpenAI hay ChatGPT vào một thư mục, mọi AI ở đây (local và Claude) đều đọc được.
 

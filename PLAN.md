@@ -86,3 +86,8 @@ Mục tiêu: kết nối các AI đang dùng (local: Qwen 3.5, Gemma qua Ollama/
 - /pull tải model Ollama ngay trong chat có tiến độ; /model có mục tải model.
 - Lịch sử ↑ / ↓ (từ 0.11.0).
 - Chuẩn bị Marketplace: icon PNG, repository, keywords, CHANGELOG, hướng dẫn publish (Mao tự publish bằng tài khoản của mình).
+
+## v0.14.0
+- Agent local giữ context nhỏ: repo_map, file_outline, che output cũ theo lô (SWE-agent / NeurIPS 2025), đọc file lớn theo dàn ý, output lệnh ngắn.
+- Skill 2 tầng: SKILL.md ngắn + reference.md chi tiết, công cụ read_skill; ngân sách skill local 2500 token.
+- Skill unit-test-framework mới, reference chi tiết cho 12 skill.

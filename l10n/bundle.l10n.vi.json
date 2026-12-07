@@ -176,6 +176,7 @@
   "No model that can use tools: run a local one (qwen3, llama3.1...) or sign in to Claude.": "Chưa có model gọi được tool: chạy một model local (qwen3, llama3.1...) hoặc đăng nhập Claude.",
   "No models found. Start Ollama or LM Studio, then scan again.": "Chưa tìm thấy model nào. Hãy bật Ollama hoặc LM Studio rồi bấm quét lại.",
   "No skills found yet. Copy skill files into the skills folder.": "Chưa có skill nào. Hãy chép file skill vào thư mục skill.",
+  "No source files found.": "Không tìm thấy file mã nguồn.",
   "No uncommitted changes found (or this is not a git repository).": "Không có thay đổi chưa commit (hoặc đây không phải repo git).",
   "Not signed in to Claude yet": "Chưa đăng nhập Claude",
   "Note: a claude.ai Pro/Max plan cannot be used here. The API needs a Console account with credits.": "Lưu ý: gói claude.ai Pro/Max không dùng được ở đây. API cần tài khoản Console có credit.",
