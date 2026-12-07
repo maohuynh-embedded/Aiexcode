@@ -1,0 +1,341 @@
+import { test, after } from "node:test";
+import assert from "node:assert/strict";
+import http from "node:http";
+import { OllamaProvider } from "../src/providers/ollama";
+import { OpenAICompatibleProvider } from "../src/providers/openaiCompatible";
+import { ClaudeProvider } from "../src/providers/claude";
+import { inspect, benchmark } from "../src/profiler";
+import { route, pickLocal, looksPoor, LocalCandidate, RouterSettings } from "../src/router";
+import { isIgnored, findSecrets, redactSecrets, DEFAULT_PATTERNS } from "../src/privacy";
+import { compressContext } from "../src/compress";
+
+const servers: http.Server[] = [];
+after(() => servers.forEach((s) => s.close()));
+function serve(port: number, h: http.RequestListener) {
+  const s = http.createServer(h).listen(port);
+  servers.push(s);
+  return s;
+}
+const body = (req: http.IncomingMessage) => new Promise<any>((r) => { let d = ""; req.on("data", (c) => (d += c)); req.on("end", () => r(d ? JSON.parse(d) : {})); });
+
+let lastOllamaBody: any;
+serve(31434, async (req, res) => {
+  if (req.url === "/api/tags") return res.end(JSON.stringify({ models: [{ name: "qwen2.5-coder:7b", details: { parameter_size: "7.6B" } }, { name: "gemma3:4b", details: { parameter_size: "4.3B" } }, { name: "nomic-embed-text", details: { parameter_size: "137M" } }] }));
+  if (req.url === "/api/show") {
+    const b = await body(req);
+    const caps = b.model.startsWith("qwen") ? ["completion", "insert"] : b.model.startsWith("nomic") ? ["embedding"] : ["completion"];
+    return res.end(JSON.stringify({ capabilities: caps, model_info: { "x.context_length": b.model.startsWith("qwen") ? 32768 : 8192 } }));
+  }
+  if (req.url === "/api/generate") {
+    lastOllamaBody = await body(req);
+    return res.end(JSON.stringify({ response: "a + b;\n}" }));
+  }
+  if (req.url === "/api/chat") {
+    lastOllamaBody = await body(req);
+    const sys = lastOllamaBody.messages.find((m: any) => m.role === "system")?.content ?? "";
+    if (sys.startsWith("You are a context filter")) {
+      res.write(JSON.stringify({ message: { content: "function needed() {}" } }) + "\n");
+      return res.end(JSON.stringify({ done: true, prompt_eval_count: 100, eval_count: 5 }) + "\n");
+    }
+    for (const p of ["Xin ", "chào ", "từ Ollama"]) res.write(JSON.stringify({ message: { content: p }, done: false }) + "\n");
+    return res.end(JSON.stringify({ message: { content: "" }, done: true, prompt_eval_count: 12, eval_count: 3 }) + "\n");
+  }
+  res.statusCode = 404; res.end();
+});
+serve(31234, async (req, res) => {
+  if (req.url === "/v1/models") return res.end(JSON.stringify({ data: [{ id: "llama-3.2-3b-instruct" }] }));
+  if (req.url === "/v1/completions") {
+    lastLmsBody = await body(req);
+    return res.end(JSON.stringify({ choices: [{ text: "```ts\nreturn a * b;\n```" }] }));
+  }
+  if (req.url === "/v1/chat/completions") {
+    await body(req);
+    res.setHeader("content-type", "text/event-stream");
+    for (const p of ["Hello", " LM"]) res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: p } }] })}\n\n`);
+    res.write(`data: ${JSON.stringify({ choices: [], usage: { prompt_tokens: 7, completion_tokens: 2 } })}\n\n`);
+    return res.end("data: [DONE]\n\n");
+  }
+  res.statusCode = 404; res.end();
+});
+let lastLmsBody: any;
+let lastClaudeBody: any; let lastClaudeHeaders: any;
+serve(31999, async (req, res) => {
+  lastClaudeBody = await body(req); lastClaudeHeaders = req.headers;
+  res.setHeader("content-type", "text/event-stream");
+  const ev = (type: string, data: any) => res.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`);
+  ev("message_start", { message: { id: "msg_1", type: "message", role: "assistant", model: lastClaudeBody.model, content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 50, output_tokens: 0, cache_read_input_tokens: 30, cache_creation_input_tokens: 0 } } });
+  ev("content_block_start", { index: 0, content_block: { type: "text", text: "" } });
+  ev("content_block_delta", { index: 0, delta: { type: "text_delta", text: "Chào " } });
+  ev("content_block_delta", { index: 0, delta: { type: "text_delta", text: "từ Claude" } });
+  ev("content_block_stop", { index: 0 });
+  ev("message_delta", { delta: { stop_reason: "end_turn", stop_sequence: null }, usage: { output_tokens: 4 } });
+  ev("message_stop", {});
+  res.end();
+});
+
+const ollama = new OllamaProvider("ollama-0", "Ollama", "http://127.0.0.1:31434");
+const lms = new OpenAICompatibleProvider("openai-1", "LM Studio", "http://127.0.0.1:31234");
+const S: RouterSettings = { contextHeadroom: 0.75, advancedRefactorTokens: 3000 };
+
+async function candidates(): Promise<LocalCandidate[]> {
+  const out: LocalCandidate[] = [];
+  for (const m of await ollama.listModels()) out.push({ provider: ollama, profile: await inspect(ollama, m) });
+  for (const m of await lms.listModels()) out.push({ provider: lms, profile: await inspect(lms, m) });
+  return out;
+}
+
+test("Ollama streams tokens and reports usage", async () => {
+  const pieces: string[] = [];
+  const r = await ollama.chat("gemma3:4b", [{ role: "user", content: "hi" }], { onToken: (t) => pieces.push(t) });
+  assert.equal(r.text, "Xin chào từ Ollama");
+  assert.deepEqual(pieces, ["Xin ", "chào ", "từ Ollama"]);
+  assert.equal(r.outputTokens, 3);
+  assert.equal(lastOllamaBody.stream, true);
+});
+
+test("OpenAI-compatible SSE streaming", async () => {
+  const pieces: string[] = [];
+  const r = await lms.chat("x", [{ role: "user", content: "hi" }], { onToken: (t) => pieces.push(t) });
+  assert.equal(r.text, "Hello LM");
+  assert.equal(r.inputTokens, 7);
+  assert.deepEqual(pieces, ["Hello", " LM"]);
+});
+
+test("Claude streams, sends caching + fallbacks, counts cache tokens", async () => {
+  process.env.ANTHROPIC_BASE_URL = "http://127.0.0.1:31999";
+  const claude = new ClaudeProvider(async () => "sk-ant-test-key-000000000000000000", () => "claude-opus-5-5");
+  const pieces: string[] = [];
+  const r = await claude.chat("claude-opus-5-5", [{ role: "system", content: "sys" }, { role: "user", content: "hi" }], { onToken: (t) => pieces.push(t) });
+  assert.equal(r.text, "Chào từ Claude");
+  assert.deepEqual(pieces, ["Chào ", "từ Claude"]);
+  assert.equal(r.cachedInputTokens, 30);
+  assert.equal(r.inputTokens, 80);
+  assert.equal(r.outputTokens, 4);
+  assert.deepEqual(lastClaudeBody.cache_control, { type: "ephemeral" });
+  assert.equal(lastClaudeBody.fallbacks, "default");
+  assert.equal(lastClaudeBody.system, "sys");
+  assert.match(String(lastClaudeHeaders["anthropic-beta"]), /server-side-fallback-2026-07-01/);
+});
+
+test("profiler reads context length, FIM and embedding from Ollama", async () => {
+  const c = await candidates();
+  const qwen = c.find((x) => x.profile.modelId.startsWith("qwen"))!.profile;
+  assert.equal(qwen.contextLength, 32768);
+  assert.equal(qwen.fim, true);
+  assert.equal(qwen.isCoder, true);
+  assert.equal(qwen.paramsB, 7.6);
+  assert.equal(c.find((x) => x.profile.modelId.startsWith("nomic"))!.profile.isEmbedding, true);
+  assert.equal(c.find((x) => x.profile.modelId.startsWith("gemma"))!.profile.fim, false);
+  assert.equal(c.find((x) => x.provider === lms)!.profile.paramsB, 3);
+});
+
+test("benchmark measures tokens per second", async () => {
+  const c = await candidates();
+  const p = await benchmark(ollama, c[1].profile);
+  assert.ok(p.tokensPerSecond! > 0);
+});
+
+test("router: code task goes to local coder model", async () => {
+  const c = await candidates();
+  const d = route({ kind: "explain", text: "short code", forceOnline: false, multiFile: false, privateFile: false, onlineAvailable: true }, c, S);
+  assert.equal(d.target, "local");
+  assert.equal(d.local!.profile.modelId, "qwen2.5-coder:7b");
+});
+
+test("router: text task prefers general model, never embedding", async () => {
+  const c = await candidates();
+  const d = pickLocal(c, "text", 100, S)!;
+  assert.equal(d.profile.modelId, "gemma3:4b");
+});
+
+test("router: too big for local -> online; no key -> local anyway", async () => {
+  const c = await candidates();
+  const big = "x".repeat(32768 * 3.5);
+  assert.equal(route({ kind: "explain", text: big, forceOnline: false, multiFile: false, privateFile: false, onlineAvailable: true }, c, S).target, "online");
+  assert.equal(route({ kind: "explain", text: big, forceOnline: false, multiFile: false, privateFile: false, onlineAvailable: false }, c, S).target, "local");
+});
+
+test("router: multi-file and big refactor are advanced; forced online honoured", async () => {
+  const c = await candidates();
+  const base = { forceOnline: false, multiFile: false, privateFile: false, onlineAvailable: true };
+  assert.equal(route({ ...base, kind: "custom", text: "a", multiFile: true }, c, S).target, "online");
+  assert.equal(route({ ...base, kind: "refactor", text: "x".repeat(20000) }, c, S).target, "online");
+  assert.equal(route({ ...base, kind: "refactor", text: "x".repeat(2000) }, c, S).target, "local");
+  assert.equal(route({ ...base, kind: "explain", text: "a", forceOnline: true }, c, S).target, "online");
+});
+
+test("router: .aiignore file stays local even when online is forced; blocked without local", async () => {
+  const c = await candidates();
+  const req = { kind: "explain" as const, text: "a", forceOnline: true, multiFile: false, privateFile: true, onlineAvailable: true };
+  assert.equal(route(req, c, S).target, "local");
+  assert.equal(route(req, [], S).target, "blocked");
+});
+
+test("router: pinned model wins", async () => {
+  const c = await candidates();
+  assert.equal(pickLocal(c, "explain", 10, { ...S, pinnedLocalModel: "openai-1/llama-3.2-3b-instruct" })!.profile.modelId, "llama-3.2-3b-instruct");
+});
+
+test("looksPoor", () => {
+  assert.equal(looksPoor(""), true);
+  assert.equal(looksPoor("I'm sorry, I cannot help with that request today."), true);
+  assert.equal(looksPoor("Hàm này đảo ngược chuỗi bằng cách tách ký tự."), false);
+});
+
+test(".aiignore matching", () => {
+  const pats = [...DEFAULT_PATTERNS, "config/production/**", "*.secret.ts", "!public.key"];
+  assert.equal(isIgnored(".env", pats), true);
+  assert.equal(isIgnored("app/.env.local", pats), true);
+  assert.equal(isIgnored("certs/server.pem", pats), true);
+  assert.equal(isIgnored("config/production/db.ts", pats), true);
+  assert.equal(isIgnored("config/dev/db.ts", pats), false);
+  assert.equal(isIgnored("src/api.secret.ts", pats), true);
+  assert.equal(isIgnored("src/secrets/a.json", pats), true);
+  assert.equal(isIgnored("public.key", pats), false);
+  assert.equal(isIgnored("src/index.ts", pats), false);
+});
+
+test("secret detection and redaction", () => {
+  const code = `const k = "sk-ant-api03-abcdefghijklmnopqrstuvwxyz";\nconst aws = "AKIAABCDEFGHIJKLMNOP";\nconst db = "postgres://user:hunter22@db:5432/x";\npassword = "supersecret1"\nconst ok = 1;`;
+  const f = findSecrets(code).map((x) => x.name);
+  assert.ok(f.includes("Anthropic API key"));
+  assert.ok(f.includes("AWS access key"));
+  assert.ok(f.includes("Connection string with password"));
+  assert.ok(f.includes("Hard-coded password / secret"));
+  const r = redactSecrets(code);
+  assert.ok(!r.includes("sk-ant-api03") && !r.includes("hunter22") && !r.includes("AKIAABCD") && !r.includes("supersecret1"));
+  assert.ok(r.includes("const ok = 1;"));
+  assert.equal(findSecrets("const x = 1; // password check").length, 0);
+});
+
+test("compression keeps only relevant code and reports savings", async () => {
+  const c = await candidates();
+  const qwen = c.find((x) => x.profile.modelId.startsWith("qwen"))!;
+  const ctx = "function unrelated() { return 1; }\n".repeat(400);
+  const r = await compressContext(qwen, "Hàm needed làm gì?", ctx);
+  assert.equal(r.context, "function needed() {}");
+  assert.ok(r.afterTokens < r.beforeTokens);
+});
+
+test("compression keeps original when gain is small", async () => {
+  const c = await candidates();
+  const qwen = c.find((x) => x.profile.modelId.startsWith("qwen"))!;
+  const r = await compressContext(qwen, "q", "abc");
+  assert.equal(r.context, "abc");
+});
+
+import { setTranslator, t } from "../src/i18n";
+import { systemPrompt, taskPrompt, taskLabel } from "../src/router";
+import viBundle from "../l10n/bundle.l10n.vi.json";
+
+test("i18n: English by default, Vietnamese through a translator", () => {
+  assert.equal(t("Asking {0}...", "qwen"), "Asking qwen...");
+  const bundle = viBundle as Record<string, string>;
+  setTranslator((m, ...a) => (bundle[m] ?? m).replace(/\{(\d+)\}/g, (_, i) => String(a[Number(i)])));
+  assert.equal(t("Asking {0}...", "qwen"), "Đang hỏi qwen...");
+  assert.equal(taskLabel("explain"), "Giải thích code");
+  setTranslator((m, ...a) => m.replace(/\{(\d+)\}/g, (_, i) => String(a[Number(i)])));
+  assert.equal(taskLabel("explain"), "Explain code");
+});
+
+test("i18n: AI prompts in both languages", () => {
+  assert.match(systemPrompt("vi", "python"), /tiếng Việt/);
+  assert.match(systemPrompt("en", "python"), /Answer in English/);
+  assert.match(taskPrompt("explain", "vi"), /Giải thích/);
+  assert.match(taskPrompt("explain", "en"), /explain/i);
+});
+
+import { cleanCompletion, pickInlineModel } from "../src/inlineCore";
+import { baseSuggestion } from "../src/suggest";
+import { fimPrompt } from "../src/providers/types";
+
+test("FIM: Ollama sends prefix and suffix to /api/generate", async () => {
+  const out = await ollama.complete("qwen2.5-coder:7b", "function add(a, b) {\n  return ", "\n\nexport {}", { maxTokens: 32 });
+  assert.equal(out, "a + b;\n}");
+  assert.equal(lastOllamaBody.suffix, "\n\nexport {}");
+  assert.equal(lastOllamaBody.prompt, "function add(a, b) {\n  return ");
+  assert.equal(lastOllamaBody.options.num_predict, 32);
+});
+
+test("FIM: OpenAI-compatible builds the model family's FIM prompt", async () => {
+  const out = await lms.complete("qwen2.5-coder-7b", "P", "S");
+  assert.match(out, /return a \* b/);
+  assert.equal(lastLmsBody.prompt, "<|fim_prefix|>P<|fim_suffix|>S<|fim_middle|>");
+  assert.equal(fimPrompt("llama-3.2-3b-instruct", "P", "S"), undefined);
+  await assert.rejects(lms.complete("llama-3.2-3b-instruct", "P", "S"));
+});
+
+test("inline: picks a FIM coder model, never embeddings", async () => {
+  const c = await candidates();
+  assert.equal(pickInlineModel(c)!.profile.modelId, "qwen2.5-coder:7b");
+  assert.equal(pickInlineModel(c, "gemma3:4b")!.profile.modelId, "gemma3:4b");
+  assert.equal(pickInlineModel(c.filter((x) => x.profile.isEmbedding)), undefined);
+});
+
+test("inline: cleanCompletion strips fences, FIM tokens and text repeated after the cursor", () => {
+  assert.equal(cleanCompletion("```ts\nreturn a * b;\n```", "", 8), "return a * b;");
+  assert.equal(cleanCompletion("a + b;<|endoftext|>", "", 8), "a + b;");
+  assert.equal(cleanCompletion("a + b;\n}\n\nexport {}", "\n\nexport {}", 8), "a + b;\n}");
+  assert.equal(cleanCompletion("1\n2\n3\n4", "", 2), "1\n2");
+});
+
+test("setup: model suggestions follow RAM", () => {
+  assert.equal(baseSuggestion(8).autocomplete, "qwen2.5-coder:1.5b-base");
+  assert.equal(baseSuggestion(16).chat, "qwen2.5-coder:7b");
+  assert.equal(baseSuggestion(64).autocomplete, "qwen2.5-coder:7b-base");
+});
+
+import { MissingKeyError } from "../src/providers/claude";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+test("Claude: no key and no browser sign-in -> not signed in", async () => {
+  const saved = { ...process.env };
+  process.env.ANTHROPIC_CONFIG_DIR = mkdtempSync(join(tmpdir(), "anth-"));
+  delete process.env.ANTHROPIC_API_KEY;
+  delete process.env.ANTHROPIC_PROFILE;
+  const claude = new ClaudeProvider(async () => undefined, () => "claude-opus-5-5");
+  assert.equal(await claude.authMode(), "none");
+  assert.equal(await claude.hasKey(), false);
+  await assert.rejects(claude.listModels(), MissingKeyError);
+  const withKey = new ClaudeProvider(async () => "sk-ant-x", () => "claude-opus-5-5");
+  assert.equal(await withKey.authMode(), "key");
+  process.env = saved;
+});
+
+import { buildFimContext, opensBlock } from "../src/inlineCore";
+import { stripThinking } from "../src/providers/types";
+
+test("inline: small files go in whole so the model sees every function and test", () => {
+  const before = "import { add } from './math';\n\ntest('adds', () => {});\n\ntest(\"";
+  const r = buildFimContext(before, "\")\n");
+  assert.equal(r.prefix, before);
+  const big = "import x;\n" + "line\n".repeat(5000);
+  const r2 = buildFimContext(big, "");
+  assert.ok(r2.prefix.startsWith("import x;"));
+  assert.ok(r2.prefix.length <= 8000);
+  assert.ok(r2.prefix.endsWith("line\n"));
+});
+
+test("inline: test( and block openers get longer suggestions", () => {
+  assert.equal(opensBlock('test("'), true);
+  assert.equal(opensBlock("  it('handles empty"), true);
+  assert.equal(opensBlock("def test_"), true);
+  assert.equal(opensBlock("function add(a, b) {"), true);
+  assert.equal(opensBlock("", "describe('x', () => {"), true);
+  assert.equal(opensBlock("const x = 1;"), false);
+});
+
+test("thinking output is removed", () => {
+  assert.equal(stripThinking("<think>hmm</think>\nreturn 1;"), "return 1;");
+  assert.equal(cleanCompletion("<think>long reasoning", "", 8), "");
+});
+
+test("Ollama: noThinking sends think:false", async () => {
+  await ollama.chat("qwen3.5:9b", [{ role: "user", content: "x" }], { noThinking: true, maxTokens: 10 });
+  assert.equal(lastOllamaBody.think, false);
+  await ollama.chat("gemma3:4b", [{ role: "user", content: "x" }]);
+  assert.equal(lastOllamaBody.think, undefined);
+});
+

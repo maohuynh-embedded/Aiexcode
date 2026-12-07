@@ -1,0 +1,474 @@
+{
+  "name": "local-ai-router",
+  "displayName": "%displayName%",
+  "description": "%description%",
+  "version": "0.4.2",
+  "publisher": "maohuynh",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": [
+    "AI",
+    "Programming Languages"
+  ],
+  "main": "./dist/extension.js",
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "localAiRouter",
+          "title": "%container.title%",
+          "icon": "media/icon.svg"
+        }
+      ]
+    },
+    "views": {
+      "localAiRouter": [
+        {
+          "id": "localAiRouter.providers",
+          "name": "%view.providers%"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "localAiRouter.ask",
+        "title": "%command.ask%",
+        "icon": "$(sparkle)",
+        "category": "AI Router"
+      },
+      {
+        "command": "localAiRouter.askOnline",
+        "title": "%command.askOnline%",
+        "icon": "$(cloud)",
+        "category": "AI Router"
+      },
+      {
+        "command": "localAiRouter.askOpenFiles",
+        "title": "%command.askOpenFiles%",
+        "category": "AI Router"
+      },
+      {
+        "command": "localAiRouter.explain",
+        "title": "%command.explain%",
+        "category": "AI Router"
+      },
+      {
+        "command": "localAiRouter.analyze",
+        "title": "%command.analyze%",
+        "category": "AI Router"
+      },
+      {
+        "command": "localAiRouter.comment",
+        "title": "%command.comment%",
+        "category": "AI Router"
+      },
+      {
+        "command": "localAiRouter.refactor",
+        "title": "%command.refactor%",
+        "category": "AI Router"
+      },
+      {
+        "command": "localAiRouter.refresh",
+        "title": "%command.refresh%",
+        "icon": "$(refresh)",
+        "category": "AI Router"
+      },
+      {
+        "command": "localAiRouter.benchmark",
+        "title": "%command.benchmark%",
+        "icon": "$(dashboard)",
+        "category": "AI Router"
+      },
+      {
+        "command": "localAiRouter.pinModel",
+        "title": "%command.pinModel%",
+        "icon": "$(pin)",
+        "category": "AI Router"
+      },
+      {
+        "command": "localAiRouter.showUsage",
+        "title": "%command.showUsage%",
+        "icon": "$(graph)",
+        "category": "AI Router"
+      },
+      {
+        "command": "localAiRouter.resetUsage",
+        "title": "%command.resetUsage%",
+        "category": "AI Router"
+      },
+      {
+        "command": "localAiRouter.createAiIgnore",
+        "title": "%command.createAiIgnore%",
+        "category": "AI Router"
+      },
+      {
+        "command": "localAiRouter.setClaudeKey",
+        "title": "%command.setClaudeKey%",
+        "icon": "$(key)",
+        "category": "AI Router"
+      },
+      {
+        "command": "localAiRouter.testModel",
+        "title": "%command.testModel%",
+        "icon": "$(play)",
+        "category": "AI Router"
+      },
+      {
+        "command": "localAiRouter.signInClaude",
+        "title": "%command.signInClaude%",
+        "category": "AI Router",
+        "icon": "$(account)"
+      },
+      {
+        "command": "localAiRouter.signOutClaude",
+        "title": "%command.signOutClaude%",
+        "category": "AI Router"
+      },
+      {
+        "command": "localAiRouter.setupLocalAi",
+        "title": "%command.setupLocalAi%",
+        "category": "AI Router",
+        "icon": "$(cloud-download)"
+      },
+      {
+        "command": "localAiRouter.pullModels",
+        "title": "%command.pullModels%",
+        "category": "AI Router"
+      },
+      {
+        "command": "localAiRouter.toggleInline",
+        "title": "%command.toggleInline%",
+        "category": "AI Router"
+      },
+      {
+        "command": "localAiRouter.diagnoseInline",
+        "title": "%command.diagnoseInline%",
+        "category": "AI Router"
+      },
+      {
+        "command": "localAiRouter.generateTests",
+        "title": "%command.generateTests%",
+        "category": "AI Router"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "localAiRouter.refresh",
+          "when": "view == localAiRouter.providers",
+          "group": "navigation@1"
+        },
+        {
+          "command": "localAiRouter.benchmark",
+          "when": "view == localAiRouter.providers",
+          "group": "navigation@2"
+        },
+        {
+          "command": "localAiRouter.showUsage",
+          "when": "view == localAiRouter.providers",
+          "group": "navigation@3"
+        },
+        {
+          "command": "localAiRouter.signInClaude",
+          "when": "view == localAiRouter.providers",
+          "group": "navigation@4"
+        },
+        {
+          "command": "localAiRouter.setupLocalAi",
+          "when": "view == localAiRouter.providers",
+          "group": "navigation@5"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "localAiRouter.testModel",
+          "when": "view == localAiRouter.providers && viewItem =~ /model|localModel/",
+          "group": "inline@1"
+        },
+        {
+          "command": "localAiRouter.benchmark",
+          "when": "view == localAiRouter.providers && viewItem == localModel",
+          "group": "inline@2"
+        },
+        {
+          "command": "localAiRouter.pinModel",
+          "when": "view == localAiRouter.providers && viewItem == localModel",
+          "group": "inline@3"
+        }
+      ],
+      "editor/context": [
+        {
+          "submenu": "localAiRouter.editor",
+          "group": "navigation@100"
+        }
+      ],
+      "localAiRouter.editor": [
+        {
+          "command": "localAiRouter.ask",
+          "group": "1@1"
+        },
+        {
+          "command": "localAiRouter.explain",
+          "group": "2@1"
+        },
+        {
+          "command": "localAiRouter.analyze",
+          "group": "2@2"
+        },
+        {
+          "command": "localAiRouter.comment",
+          "group": "2@3"
+        },
+        {
+          "command": "localAiRouter.refactor",
+          "group": "2@4"
+        },
+        {
+          "command": "localAiRouter.askOnline",
+          "group": "3@1"
+        },
+        {
+          "command": "localAiRouter.askOpenFiles",
+          "group": "3@2"
+        },
+        {
+          "command": "localAiRouter.generateTests",
+          "group": "2@5"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "%config.title%",
+      "properties": {
+        "localAiRouter.answerLanguage": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "en",
+            "vi"
+          ],
+          "default": "auto",
+          "enumDescriptions": [
+            "%config.answerLanguage.auto%",
+            "%config.answerLanguage.en%",
+            "%config.answerLanguage.vi%"
+          ],
+          "description": "%config.answerLanguage%"
+        },
+        "localAiRouter.endpoints": {
+          "type": "array",
+          "description": "%config.endpoints%",
+          "default": [
+            {
+              "name": "Ollama",
+              "kind": "ollama",
+              "url": "http://127.0.0.1:11434"
+            },
+            {
+              "name": "LM Studio",
+              "kind": "openai",
+              "url": "http://127.0.0.1:1234"
+            },
+            {
+              "name": "llama.cpp",
+              "kind": "openai",
+              "url": "http://127.0.0.1:8080"
+            },
+            {
+              "name": "Jan",
+              "kind": "openai",
+              "url": "http://127.0.0.1:1337"
+            }
+          ],
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "ollama",
+                  "openai"
+                ]
+              },
+              "url": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "kind",
+              "url"
+            ]
+          }
+        },
+        "localAiRouter.discoveryTimeoutMs": {
+          "type": "number",
+          "default": 1500,
+          "description": "%config.discoveryTimeoutMs%"
+        },
+        "localAiRouter.claude.model": {
+          "type": "string",
+          "default": "claude-opus-5-5",
+          "description": "%config.claude.model%"
+        },
+        "localAiRouter.localModel": {
+          "type": "string",
+          "default": "",
+          "description": "%config.localModel%"
+        },
+        "localAiRouter.confirmOnline": {
+          "type": "boolean",
+          "default": true,
+          "description": "%config.confirmOnline%"
+        },
+        "localAiRouter.advancedRefactorTokens": {
+          "type": "number",
+          "default": 3000,
+          "description": "%config.advancedRefactorTokens%"
+        },
+        "localAiRouter.compress.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "%config.compress.enabled%"
+        },
+        "localAiRouter.compress.minTokens": {
+          "type": "number",
+          "default": 1500,
+          "description": "%config.compress.minTokens%"
+        },
+        "localAiRouter.budget.dailyTokens": {
+          "type": "number",
+          "default": 200000,
+          "description": "%config.budget.dailyTokens%"
+        },
+        "localAiRouter.budget.monthlyTokens": {
+          "type": "number",
+          "default": 3000000,
+          "description": "%config.budget.monthlyTokens%"
+        },
+        "localAiRouter.claude.inputPricePerMTok": {
+          "type": "number",
+          "default": 4,
+          "description": "%config.claude.inputPricePerMTok%"
+        },
+        "localAiRouter.claude.outputPricePerMTok": {
+          "type": "number",
+          "default": 20,
+          "description": "%config.claude.outputPricePerMTok%"
+        },
+        "localAiRouter.claude.cachedInputPricePerMTok": {
+          "type": "number",
+          "default": 0.2,
+          "description": "%config.claude.cachedInputPricePerMTok%"
+        },
+        "localAiRouter.privacy.extraPatterns": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "description": "%config.privacy.extraPatterns%"
+        },
+        "localAiRouter.inlineSuggest.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "%config.inlineSuggest.enabled%"
+        },
+        "localAiRouter.inlineSuggest.model": {
+          "type": "string",
+          "default": "",
+          "description": "%config.inlineSuggest.model%"
+        },
+        "localAiRouter.inlineSuggest.debounceMs": {
+          "type": "number",
+          "default": 300,
+          "description": "%config.inlineSuggest.debounceMs%"
+        },
+        "localAiRouter.inlineSuggest.maxTokens": {
+          "type": "number",
+          "default": 64,
+          "description": "%config.inlineSuggest.maxTokens%"
+        },
+        "localAiRouter.inlineSuggest.maxLines": {
+          "type": "number",
+          "default": 8,
+          "description": "%config.inlineSuggest.maxLines%"
+        },
+        "localAiRouter.inlineSuggest.allowChatModels": {
+          "type": "boolean",
+          "default": true,
+          "description": "%config.inlineSuggest.allowChatModels%"
+        },
+        "localAiRouter.setup.suggestedModels": {
+          "type": "object",
+          "default": {},
+          "properties": {
+            "chat": {
+              "type": "string"
+            },
+            "autocomplete": {
+              "type": "string"
+            }
+          },
+          "description": "%config.setup.suggestedModels%"
+        },
+        "localAiRouter.inlineSuggest.debugLog": {
+          "type": "boolean",
+          "default": false,
+          "description": "%config.inlineSuggest.debugLog%"
+        }
+      }
+    },
+    "submenus": [
+      {
+        "id": "localAiRouter.editor",
+        "label": "%submenu.editor%"
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "localAiRouter.ask",
+        "key": "ctrl+alt+a",
+        "mac": "ctrl+shift+a",
+        "when": "editorTextFocus"
+      },
+      {
+        "command": "localAiRouter.askOnline",
+        "key": "ctrl+alt+shift+a",
+        "mac": "ctrl+shift+o",
+        "when": "editorTextFocus"
+      },
+      {
+        "command": "localAiRouter.generateTests",
+        "key": "ctrl+alt+t",
+        "mac": "ctrl+shift+t",
+        "when": "editorTextFocus"
+      }
+    ]
+  },
+  "scripts": {
+    "build": "esbuild src/extension.ts --bundle --platform=node --format=cjs --target=node18 --external:vscode --outfile=dist/extension.js --sourcemap --minify",
+    "typecheck": "tsc --noEmit",
+    "package": "npm run build && vsce package --no-dependencies --allow-missing-repository",
+    "test": "esbuild test/core.test.ts --bundle --platform=node --format=cjs --outfile=out/core.test.js --log-level=error && node --test out/core.test.js"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "@types/vscode": "^1.90.0",
+    "@vscode/vsce": "^3.0.0",
+    "esbuild": "^0.24.0",
+    "typescript": "^5.6.0"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.17.0"
+  },
+  "l10n": "./l10n"
+}

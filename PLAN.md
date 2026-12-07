@@ -1,0 +1,37 @@
+# Kế hoạch: Local AI Router cho VS Code
+
+Mục tiêu: kết nối các AI đang dùng (local: Qwen 3.5, Gemma qua Ollama/LM Studio...; online: Claude), ưu tiên local để tiết kiệm token. Dùng thử cá nhân trước, sau đó đưa lên Marketplace.
+
+## Bước 1: Khung extension và tự tìm AI trong máy (XONG, v0.1.0)
+- Quét Ollama (11434), LM Studio (1234), llama.cpp (8080), Jan (1337), liệt kê model.
+- Lưu API key Claude bằng SecretStorage.
+- Panel danh sách AI và nút test từng model.
+
+## Bước 2: Lớp kết nối chung và bộ định tuyến ưu tiên local (XONG, v0.2.0)
+- Luôn dùng local: phân tích text, gợi ý hàm theo ngôn ngữ, phân tích vấn đề, yêu cầu có sẵn (giải thích code, viết comment, đặt tên).
+- Chỉ gọi Claude cho tác vụ nâng cao:
+  1. Người dùng chọn lệnh "Hỏi AI online".
+  2. Tác vụ nhiều file hoặc ngữ cảnh vượt khả năng model local.
+  3. Local lỗi hoặc trả lời kém: hỏi người dùng trước khi chuyển lên Claude.
+- Thanh trạng thái: token Claude đã dùng, số yêu cầu local đã xử lý thay online.
+- Thêm từ bản so sánh: streaming + nút dừng, đo năng lực model (ngữ cảnh, FIM, tốc độ), local nén ngữ cảnh trước khi gửi Claude, ngân sách token, .aiignore + quét bí mật, prompt caching.
+
+## Bước 3: Ba tính năng chính
+- Gợi ý code inline (autocomplete).
+- Bôi đen để sửa/refactor, xem diff trước khi áp dụng.
+- Panel phân tích text/code.
+
+## Bước 4: Dùng thử cá nhân rồi chuẩn bị Marketplace
+- Cài bằng .vsix, log lý do chọn AI, chỉnh luật định tuyến.
+- README, icon, publish.
+
+## Song ngữ / Bilingual (v0.3.0)
+- Giao diện, lệnh, cài đặt: English mặc định, Tiếng Việt theo ngôn ngữ VS Code.
+- AI trả lời theo `localAiRouter.answerLanguage` (auto / en / vi).
+- README.md (English) và README.vi.md (Tiếng Việt).
+
+## v0.4.0
+- Đăng nhập Claude bằng trình duyệt (ant auth login) hoặc dán API key / Claude sign-in via browser or API key.
+- Gợi ý code inline bằng model local (FIM) / Inline code suggestions from a local model.
+- Phát hiện máy chưa có AI local, gợi ý cài Ollama/LM Studio và tải model theo RAM / Local AI setup guidance.
+- Còn lại của bước 3: refactor có xem diff, panel phân tích.

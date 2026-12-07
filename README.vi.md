@@ -1,0 +1,99 @@
+# Local AI Router (bản thử nghiệm 0.4.2)
+
+**Tiếng Việt** · English: see `README.md`
+
+Extension VS Code kết nối AI local và Claude, **ưu tiên local để tiết kiệm token**.
+
+## Ngôn ngữ
+Giao diện (lệnh, menu, cài đặt, thông báo) tự theo ngôn ngữ hiển thị của VS Code: Tiếng Việt hoặc English. Đổi bằng lệnh **Configure Display Language**.
+Ngôn ngữ AI trả lời chỉnh ở `localAiRouter.answerLanguage`: `auto` (theo VS Code), `vi`, `en`.
+
+## Lần đầu chạy: AI local
+Nếu máy chưa có AI local, extension sẽ báo và panel **AI Router** hiện việc cần làm:
+- **Chưa cài gì** → cài **Ollama** (khuyên dùng, ollama.com) hoặc **LM Studio** (lmstudio.ai).
+- **Đã cài nhưng chưa chạy** → bấm một lần để bật.
+- **Đang chạy nhưng chưa có model** → gợi ý model hợp với RAM máy và tải bằng `ollama pull` trong terminal:
+
+| RAM | Chat / giải thích / refactor | Gợi ý code inline |
+|---|---|---|
+| < 12 GB | `gemma3:4b` | `qwen2.5-coder:1.5b-base` |
+| 12–24 GB | `qwen2.5-coder:7b` | `qwen2.5-coder:1.5b-base` |
+| ≥ 24 GB | `qwen3-coder:30b` | `qwen2.5-coder:7b-base` |
+
+Đổi model gợi ý bằng `localAiRouter.setup.suggestedModels`. Lệnh: **AI Router: Cài / bật AI local**.
+
+## Kết nối Claude
+Lệnh **AI Router: Đăng nhập Claude** (hoặc biểu tượng tài khoản trên panel) có hai cách:
+1. **Đăng nhập bằng trình duyệt**: dùng công cụ `ant` của Anthropic (`ant auth login`). Nếu chưa có, extension cài bằng Homebrew trên Mac, mở terminal và tự nhận khi đăng nhập xong. Không cần copy key.
+2. **Dán API key**: tạo tại platform.claude.com → Settings → API Keys (bắt đầu bằng `sk-ant-`). Lưu trong SecretStorage của VS Code (Keychain trên Mac).
+
+Gói claude.ai Pro/Max **không** dùng được cho extension: Claude API cần tài khoản Claude Console có credit (Settings → Billing). Một số gói Max/Team có kèm credit API hằng tháng, nhận tại claude.ai → Settings → Billing.
+
+## Gợi ý code inline
+Khi bạn gõ, model local đề xuất code dạng chữ mờ; bấm **Tab** để nhận. Không bao giờ dùng Claude nên không tốn token.
+- Ưu tiên model hỗ trợ FIM (điền vào giữa), ví dụ `qwen2.5-coder:*-base`. Model chỉ chat vẫn dùng được nhưng chậm hơn.
+- Thanh trạng thái hiện model đang dùng (`✨ qwen2.5-coder:1.5b-base`); bấm để bật/tắt gợi ý.
+- File nhỏ được gửi nguyên, nên gợi ý dùng lại hàm và kiểu test sẵn có. Sau `test("`, `it(`, `{` hoặc `=>`, gợi ý có thể là cả một khối (tối đa 25 dòng).
+- Model có chế độ suy nghĩ (Qwen 3.x...) được yêu cầu trả lời thẳng, để không hết độ dài vì suy nghĩ.
+- Không thấy gợi ý? Đặt con trỏ tại đó và chạy **AI Router: Kiểm tra gợi ý inline tại con trỏ**: Output → AI Router hiện model, thời gian và câu trả lời gốc.
+- Cài đặt: `localAiRouter.inlineSuggest.*` (model, độ trễ, độ dài, `debugLog`).
+
+## Sinh test
+Bôi đen một hàm rồi chạy **AI Router: Sinh test** (có trong menu chuột phải). Dùng đúng framework test đang có trong file.
+
+## Cách dùng nhanh
+- Bôi đen code (hoặc để trống để dùng cả file), bấm **Ctrl+Shift+A** trên macOS (Windows/Linux: Ctrl+Alt+A), chọn tác vụ.
+- Hoặc chuột phải trong editor → **AI Router**: Giải thích, Phân tích lỗi, Viết comment, Refactor, Hỏi AI online, Hỏi về các file đang mở.
+- **Ctrl+Shift+O** trên macOS (Windows/Linux: Ctrl+Alt+Shift+A): hỏi thẳng Claude.
+- **Ctrl+Shift+T** trên macOS (Windows/Linux: Ctrl+Alt+T): sinh test.
+- Đổi phím tắt trong Keyboard Shortcuts (Cmd+K Cmd+S), tìm "AI Router".
+- Câu trả lời hiện dần (streaming) trong Output → "AI Router: Trả lời". Bấm **Cancel** trên thông báo để dừng.
+- Lý do mỗi lần chọn local hay online được ghi ở Output → "AI Router".
+
+## Bộ định tuyến chọn AI thế nào
+1. File khớp `.aiignore` → **chỉ local**, kể cả khi bạn chọn hỏi online.
+2. Bạn chọn "Hỏi AI online" → Claude.
+3. Không có AI local nào chạy → Claude.
+4. Ngữ cảnh vượt ~75% cửa sổ ngữ cảnh của model local → Claude.
+5. Tác vụ trên nhiều file, hoặc refactor lớn hơn `advancedRefactorTokens` → Claude.
+6. Còn lại → local. Model local được chọn theo: model coder cho tác vụ code, model lớn hơn thông minh hơn, model quá chậm (<5 tok/s) bị trừ điểm. Có thể ghim một model cố định.
+7. Câu trả lời local rỗng, quá ngắn hoặc từ chối → hỏi bạn có muốn chuyển lên Claude không.
+
+## Trước khi gửi lên Claude
+- **Quét bí mật**: API key (Anthropic, OpenAI, AWS, GitHub, Google, Slack), private key, JWT, connection string có mật khẩu, `password = "..."`. Bạn chọn: ẩn rồi gửi, dùng local, hoặc huỷ.
+- **Nén ngữ cảnh bằng local**: model local chép lại đúng phần liên quan tới câu hỏi (ngữ cảnh > 1500 token). Chỉ dùng bản nén nếu giảm được hơn 20%.
+- **Ngân sách**: mặc định 200k token/ngày, 3M token/tháng. Vượt thì hỏi lại; tới 80% thì cảnh báo.
+- **Xác nhận** kèm số token và chi phí ước tính (tắt được bằng `confirmOnline`).
+- Bật **prompt caching** của Claude: phần đầu prompt lặp lại được tính giá rẻ hơn.
+
+## Năng lực từng model
+- Khi quét, extension đọc độ dài ngữ cảnh và khả năng FIM (cần cho autocomplete) qua Ollama `/api/show`. Với LM Studio/llama.cpp/Jan, đoán theo tên model.
+- Nút **Đo tốc độ** trên panel đo token/giây của từng model local. Kết quả lưu lại và dùng cho bộ định tuyến.
+
+## Thanh trạng thái
+`Local 12 · Claude 3.4k`: số yêu cầu chạy local và token Claude hôm nay. Rê chuột xem chi phí và số tiền ước tính tiết kiệm; bấm để xem bảng ngày/tháng.
+
+## Cài đặt chính
+| Setting | Mặc định | Ý nghĩa |
+|---|---|---|
+| `localAiRouter.answerLanguage` | `auto` | Ngôn ngữ AI trả lời: auto / vi / en |
+| `localAiRouter.inlineSuggest.enabled` | `true` | Gợi ý code inline bằng model local |
+| `localAiRouter.inlineSuggest.model` | trống | Model cho gợi ý inline (trống = tự chọn) |
+| `localAiRouter.localModel` | trống | Ghim model local, ví dụ `ollama-0/qwen3.5:7b` (hoặc bấm biểu tượng ghim trên panel) |
+| `localAiRouter.claude.model` | `claude-opus-5-5` | Model Claude cho tác vụ nâng cao |
+| `localAiRouter.confirmOnline` | `true` | Hỏi trước mỗi lần gửi Claude |
+| `localAiRouter.compress.enabled` | `true` | Nén ngữ cảnh bằng local trước khi gửi |
+| `localAiRouter.budget.dailyTokens` / `monthlyTokens` | 200000 / 3000000 | Ngân sách token Claude |
+| `localAiRouter.privacy.extraPatterns` | `[]` | Mẫu file chỉ dùng local, thêm ngoài `.aiignore` |
+| `localAiRouter.endpoints` | Ollama, LM Studio, llama.cpp, Jan | Server local cần quét |
+
+## .aiignore
+Lệnh **AI Router: Tạo / mở file .aiignore** tạo file mẫu ở gốc workspace. Cú pháp giống `.gitignore`. Mặc định luôn chặn `.env*`, `*.pem`, `*.key`, `id_rsa*`, `secrets/`.
+
+## Build và test
+```
+npm install
+npm test          # 28 test với server giả lập Ollama, LM Studio, Claude
+npm run package   # tạo file .vsix
+```
+Chạy thử: mở thư mục trong VS Code, `npm run build`, bấm F5, chọn "VS Code Extension Development".

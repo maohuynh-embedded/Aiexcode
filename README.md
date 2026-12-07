@@ -1,0 +1,102 @@
+# Local AI Router (preview 0.4.2)
+
+**English** · Tiếng Việt: xem file `README.vi.md`
+
+A VS Code extension that connects local AI and Claude, **local first to save tokens**.
+
+## Language
+The UI (commands, menus, settings, messages) follows VS Code's display language: English or Vietnamese. Change it with **Configure Display Language**.
+The language the AI answers in is set by `localAiRouter.answerLanguage`: `auto` (follows VS Code), `en`, `vi`.
+
+## First run: local AI
+If no local AI is found, the extension tells you and the **AI Router** panel shows what to do next:
+- **Nothing installed** → install **Ollama** (recommended, ollama.com) or **LM Studio** (lmstudio.ai).
+- **Installed but not running** → one click starts it.
+- **Running but no models** → it suggests models that fit your RAM and downloads them with `ollama pull` in a terminal:
+
+| RAM | Chat / explain / refactor | Inline suggestions |
+|---|---|---|
+| < 12 GB | `gemma3:4b` | `qwen2.5-coder:1.5b-base` |
+| 12–24 GB | `qwen2.5-coder:7b` | `qwen2.5-coder:1.5b-base` |
+| ≥ 24 GB | `qwen3-coder:30b` | `qwen2.5-coder:7b-base` |
+
+Change the suggestions with `localAiRouter.setup.suggestedModels`. Command: **AI Router: Install / start local AI**.
+
+## Connecting Claude
+Command **AI Router: Sign in to Claude** (or the account icon on the panel) offers two ways:
+1. **Sign in with browser**: uses Anthropic's `ant` CLI (`ant auth login`). The extension installs it with Homebrew on macOS if needed, opens the terminal, and detects the sign-in by itself. No key to copy.
+2. **Paste an API key**: create one at platform.claude.com → Settings → API Keys (starts with `sk-ant-`). Stored in VS Code SecretStorage (Keychain on macOS).
+
+A claude.ai Pro/Max subscription **cannot** be used by extensions: the Claude API needs a Claude Console account with credits (Settings → Billing). Some Max/Team plans include monthly API credits you can claim on claude.ai → Settings → Billing.
+
+## Inline suggestions
+While you type, a local model proposes code as grey ghost text; press **Tab** to accept. It never uses Claude, so it costs no tokens.
+- Prefers models with FIM (fill-in-the-middle) support, e.g. `qwen2.5-coder:*-base`. Chat-only models also work, slower.
+- The status bar shows the model in use (`✨ qwen2.5-coder:1.5b-base`); click it to turn suggestions on/off.
+- Small files are sent whole, so suggestions reuse your existing functions and test style. After `test("`, `it(`, `{` or `=>` the suggestion can be a whole block (up to 25 lines).
+- Reasoning models (Qwen 3.x...) are asked to answer without thinking, so they do not use up the length limit.
+- Nothing appears? Put the cursor there and run **AI Router: Check inline suggestions at cursor**: Output → AI Router shows the model, time and raw answer.
+- Settings: `localAiRouter.inlineSuggest.*` (model, debounce, length, `debugLog`).
+
+## Generating tests
+Select a function and run **AI Router: Generate tests** (also in the right-click menu). It uses the test framework already in your file.
+
+## Quick start
+- Select code (or nothing, to use the whole file), press **Ctrl+Shift+A** on macOS (Windows/Linux: Ctrl+Alt+A) and pick a task.
+- Or right-click in the editor → **AI Router**: Explain, Analyze problems, Write comments, Refactor, Ask online AI, Ask about open files.
+- **Ctrl+Shift+O** on macOS (Windows/Linux: Ctrl+Alt+Shift+A): ask Claude directly.
+- **Ctrl+Shift+T** on macOS (Windows/Linux: Ctrl+Alt+T): generate tests.
+- Change any shortcut in Keyboard Shortcuts (Cmd+K Cmd+S), search "AI Router".
+- Answers stream into Output → "AI Router: Answers". Press **Cancel** on the notification to stop.
+- Why each request went local or online is logged in Output → "AI Router".
+
+## How the router picks an AI
+1. File matches `.aiignore` → **local only**, even if you asked for online.
+2. You chose "Ask online AI" → Claude.
+3. No local AI running → Claude.
+4. Context above ~75% of the local model's context window → Claude.
+5. Work across several files, or a refactor larger than `advancedRefactorTokens` → Claude.
+6. Everything else → local. The local model is chosen by: coder models for code tasks, bigger is smarter, very slow models (<5 tok/s) are penalized. You can pin one model.
+7. A local answer that is empty, very short or a refusal → you are asked whether to send it to Claude.
+
+## Before anything goes to Claude
+- **Secret scan**: API keys (Anthropic, OpenAI, AWS, GitHub, Google, Slack), private keys, JWTs, connection strings with passwords, `password = "..."`. You choose: hide them and send, use local, or cancel.
+- **Local context compression**: a local model copies only the parts relevant to the question (context > 1500 tokens). Used only if it saves more than 20%.
+- **Budget**: 200k tokens/day and 3M tokens/month by default. Asks before going over; warns at 80%.
+- **Confirmation** with token count and estimated cost (turn off with `confirmOnline`).
+- Claude **prompt caching** is on: repeated prompt prefixes are billed at a lower rate.
+
+## Model capabilities
+- On scan, the extension reads context length and FIM support (needed for autocomplete) from Ollama `/api/show`. For LM Studio / llama.cpp / Jan it guesses from the model name.
+- The **Measure speed** button on the panel measures tokens/second for each local model. Results are saved and used by the router.
+
+## Status bar
+`Local 12 · Claude 3.4k`: local requests and Claude tokens today. Hover for cost and estimated savings; click for the daily/monthly table.
+
+## Main settings
+| Setting | Default | Meaning |
+|---|---|---|
+| `localAiRouter.answerLanguage` | `auto` | Answer language: auto / en / vi |
+| `localAiRouter.inlineSuggest.enabled` | `true` | Inline code suggestions from a local model |
+| `localAiRouter.inlineSuggest.model` | empty | Model for inline suggestions (empty = automatic) |
+| `localAiRouter.localModel` | empty | Pin a local model, e.g. `ollama-0/qwen3.5:7b` (or click the pin icon on the panel) |
+| `localAiRouter.claude.model` | `claude-opus-5-5` | Claude model for advanced tasks |
+| `localAiRouter.confirmOnline` | `true` | Ask before every Claude call |
+| `localAiRouter.compress.enabled` | `true` | Compress context with local AI before sending |
+| `localAiRouter.budget.dailyTokens` / `monthlyTokens` | 200000 / 3000000 | Claude token budget |
+| `localAiRouter.privacy.extraPatterns` | `[]` | Extra local-only file patterns besides `.aiignore` |
+| `localAiRouter.endpoints` | Ollama, LM Studio, llama.cpp, Jan | Local servers to scan |
+
+## .aiignore
+**AI Router: Create / open .aiignore** creates a template at the workspace root. Syntax like `.gitignore`. Always blocked: `.env*`, `*.pem`, `*.key`, `id_rsa*`, `secrets/`.
+
+## Adding a translation
+UI strings live in `package.nls.json` / `package.nls.vi.json` (commands, settings) and `l10n/bundle.l10n.vi.json` (messages). Copy them with another language code, e.g. `package.nls.ja.json` and `l10n/bundle.l10n.ja.json`.
+
+## Build and test
+```
+npm install
+npm test          # 28 tests with simulated Ollama, LM Studio, Claude servers
+npm run package   # builds the .vsix
+```
+Try it: open the folder in VS Code, run `npm run build`, press F5, pick "VS Code Extension Development".
