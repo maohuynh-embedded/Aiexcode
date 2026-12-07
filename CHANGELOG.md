@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.14.0
+- Local agent keeps its context small: `repo_map` and `file_outline` tools, outline instead of whole text for big files, observation masking of old tool outputs (in batches, cache friendly), shorter command output, prompt rules to map first and write early.
+- Skills can have a detailed `reference.md`; it is added while the budget allows and readable with `read_skill`. Local skill budget 1500 → 2500 tokens.
+- New skill unit-test-framework; detailed references for 12 skills; local-context-budget rewritten and always used by local agent runs.
+
 ## 0.13.0
 - Chat in an editor tab (⧉ button or "AI Router: Open chat in editor tab").
 - `/pull` downloads Ollama models with progress in the chat; `/model` offers it too.

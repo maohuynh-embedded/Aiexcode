@@ -12,6 +12,8 @@ export interface Skill {
   source: SkillSource;
   /** Project rules (AGENTS.md, CLAUDE.md, copilot-instructions...) apply to every request. */
   always: boolean;
+  /** Longer details (reference.md next to SKILL.md), added when the budget allows or read with read_skill. */
+  reference?: string;
 }
 
 /** Files that hold rules for the whole project rather than one skill. */
@@ -167,10 +169,11 @@ export function selectSkills(
 }
 
 /** Builds the system-prompt block for the selected skills within a token budget (~4 chars/token). */
-export function renderSkills(selected: Skill[], maxTokens: number): string {
+export function renderSkills(selected: Skill[], maxTokens: number, opts: { canReadMore?: boolean } = {}): string {
   if (!selected.length || maxTokens <= 0) return "";
   let left = maxTokens * 4;
   const parts: string[] = [];
+  // 1. The short body of every selected skill.
   for (const s of selected) {
     const head = `### Skill: ${s.name}${s.description ? ` — ${s.description}` : ""}\n`;
     if (left < head.length + 200) break;
@@ -179,6 +182,20 @@ export function renderSkills(selected: Skill[], maxTokens: number): string {
     if (body.length > room) body = body.slice(0, room - 40) + "\n[...skill truncated]";
     parts.push(head + body);
     left -= head.length + body.length;
+  }
+  // 2. Details (reference.md) while room is left; otherwise say how to read them.
+  for (let i = 0; i < parts.length; i++) {
+    const s = selected[i];
+    if (!s.reference) continue;
+    const more = opts.canReadMore ? `\n(More details: read_skill with name "${s.name}".)` : "";
+    if (left > 800) {
+      let ref = s.reference.trim();
+      const room = left - 60;
+      const cut = ref.length > room;
+      if (cut) ref = ref.slice(0, room - 40) + "\n[...details cut]";
+      parts[i] += `\n\n#### Details\n${ref}${cut ? more : ""}`;
+      left -= ref.length + 20;
+    } else parts[i] += more;
   }
   if (!parts.length) return "";
   return (

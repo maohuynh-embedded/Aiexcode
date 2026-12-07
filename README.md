@@ -1,4 +1,4 @@
-# Local AI Router (preview 0.13.0)
+# Local AI Router (preview 0.14.0)
 
 **English** · Tiếng Việt: xem file `README.vi.md`
 
@@ -98,6 +98,14 @@ The agent needs a model that can call tools: a local one such as qwen3, qwen2.5,
 - **Custom commands:** a Markdown file in `.ai-commands/` (project) or `~/.ai-router/commands/` becomes `/file-name`. Optional front matter: `description:` and `permission: ask|plan|manual|auto`. `$ARGUMENTS` is replaced by what you type after the command.
 - **↑ / ↓** in an empty input brings back earlier messages.
 
+## Big projects on a local model
+
+Local models have small context windows, so the agent works like Aider and SWE-agent:
+- **repo_map** gives the model each source file with its functions and line numbers (regex-based, like Aider's repository map), and **file_outline** does it for one file. Reading a big file without a line range returns its outline and first 60 lines.
+- **Observation masking**: only the newest 3 tool outputs stay in full; older ones become a one-line note, in batches so Ollama can keep reusing its prompt cache. Research (“The Complexity Trap”, NeurIPS 2025) found this works as well as LLM summaries at much lower cost.
+- The local system prompt tells the model to map first, read by line range, and write early; the **local-context-budget** skill is always added for local agent runs when you have it.
+- **Skill details on demand**: a skill folder can hold `reference.md` next to `SKILL.md`. Its text is added while the skill budget allows (`skills.maxTokensLocal`, now 2500), and the agent can read the rest with the `read_skill` tool.
+
 ## Long-running commands and MCP servers
 
 - Commands the agent runs show their output **live** in the tool card, with **■ Stop** and **⇲ Run in background**. A command that runs longer than `localAiRouter.agent.commandTimeoutSec` (120 s) is moved to the background instead of being killed. The agent can also start dev servers and watchers in the background itself, read their new output (`command_output`) and stop them (`stop_command`). Running background commands are listed above the input, each with a stop button; all of them stop when the window closes.
@@ -114,7 +122,7 @@ AI Router also works inside VS Code's own Chat view (needs VS Code 1.104 or late
 
 ## Skills
 
-- **Skill pack:** this repository's `.ai-skills/` holds 44 short skills made for small local models (debugging, TDD, plans, review, embedded C, MISRA, RTOS, HardFault, CAN/UDS, ISO 26262, ISO/SAE 21434, ASPICE, AUTOSAR, requirements, 8D/FMEA, PDF, design and diagrams, authorized security testing, decoding, firmware analysis, Python/Bash/Batch tools, test automation, log analysis). Copy them to `~/.ai-router/skills/` to use them in every project. Sources and licenses: `.ai-skills/CREDITS.md`.
+- **Skill pack:** this repository's `.ai-skills/` holds 45 short skills made for small local models (debugging, TDD, plans, review, embedded C, MISRA, RTOS, HardFault, CAN/UDS, ISO 26262, ISO/SAE 21434, ASPICE, AUTOSAR, requirements, 8D/FMEA, PDF, design and diagrams, authorized security testing, decoding, firmware analysis, Python/Bash/Batch tools, test automation, log analysis). Copy them to `~/.ai-router/skills/` to use them in every project. Sources and licenses: `.ai-skills/CREDITS.md`.
 
 Copy the skills you already use with Claude, Codex/OpenAI or ChatGPT into a folder, and every AI here (local and Claude) reads them.
 

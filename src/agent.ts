@@ -4,7 +4,7 @@ import * as vscode from "vscode";
 import { previewDiff, resolveWorkspacePath, writeFileWithDiff } from "./apply";
 import { answerLang, AnswerSink, AssistantDeps, checkBudget, prices } from "./assistant";
 import {
-  checkArgs, clip, describeCall, needsApproval, parseTodos, Permission, replaceOnce, Todo, toolsFor, trimHistory,
+  checkArgs, clip, describeCall, maskObservations, needsApproval, parseTodos, Permission, replaceOnce, Todo, toolsFor, trimHistory,
 } from "./agentCore";
 import { t } from "./i18n";
 import { findSecrets, isIgnored, redactSecrets } from "./privacy";
@@ -13,6 +13,7 @@ import { LocalCandidate } from "./router";
 import { renderSkills, Skill } from "./skillsCore";
 import { fmtTokens } from "./usage";
 import { formatRun } from "./shellCore";
+import { outline, repoMap } from "./repoMapCore";
 
 export type Decision = "allow" | "always" | "deny";
 
@@ -59,7 +60,7 @@ export function pickAgentLocal(cands: LocalCandidate[]): LocalCandidate | undefi
   return ok.sort((a, b) => (b.profile.paramsB ?? 0) - (a.profile.paramsB ?? 0))[0];
 }
 
-function systemPrompt(root: string, lang: string, plan: boolean): string {
+function systemPrompt(root: string, lang: string, plan: boolean, local: boolean): string {
   const planRules = plan
     ? [
         "PLAN MODE: you may only look at the project (list_dir, read_file, search_text). Do not try to change anything.",
@@ -74,6 +75,13 @@ function systemPrompt(root: string, lang: string, plan: boolean): string {
     "Paths are relative to the project root. Read a file before editing it. Use edit_file for small changes and write_file for new files or full rewrites.",
     "Keep commands non-interactive (no editors, no prompts). Do not delete files or push to git unless the user asked.",
     "If a tool fails, read the error and try another way. When the task is done, reply with a short summary of what you changed and how to check it.",
+    ...(local
+      ? [
+          "Your context window is small. Do NOT read the whole project first. Start with repo_map (or file_outline for one file), then read only the line ranges you need with read_file start_line/end_line, and start writing as soon as you know enough.",
+          "Work on one file or module at a time. Old tool outputs are removed after a few steps, so keep what you learned in todo_write notes or your messages.",
+          "Keep command output short (| head -50, -q, --silent, run one test file).",
+        ]
+      : []),
     lang === "vi" ? "Write your replies in Vietnamese." : "Write your replies in English.",
   ].join("\n");
 }
@@ -134,9 +142,12 @@ export async function runAgent(deps: AssistantDeps, sink: AnswerSink, ui: AgentU
   }
 
   const ignore = await deps.ignorePatterns(root);
-  const skills = renderSkills(req.skills, cfg().get<number>(online ? "skills.maxTokensOnline" : "skills.maxTokensLocal", online ? 6000 : 1500));
+  // Local models: the small-context skill always comes first when the user has it.
+  const budgetSkill = online ? undefined : deps.skills.all.find((x) => x.name === "local-context-budget");
+  const agentSkills = budgetSkill && !req.skills.includes(budgetSkill) ? [budgetSkill, ...req.skills] : req.skills;
+  const skills = renderSkills(agentSkills, cfg().get<number>(online ? "skills.maxTokensOnline" : "skills.maxTokensLocal", online ? 6000 : 2500), { canReadMore: true });
   const plan = req.permission === "plan";
-  const system = systemPrompt(root.uri.fsPath, answerLang(), plan) + (skills ? `\n\n${skills}` : "");
+  const system = systemPrompt(root.uri.fsPath, answerLang(), plan, !online) + (skills ? `\n\n${skills}` : "");
   const mcpTools = deps.mcp ? await deps.mcp.tools(req.permission === "plan", (m) => sink.status(m)) : [];
   const tools = [...toolsFor(req.permission), ...mcpTools];
   let user = req.context ? `${req.question}\n\n${req.context}` : req.question;
@@ -147,7 +158,7 @@ export async function runAgent(deps: AssistantDeps, sink: AnswerSink, ui: AgentU
     { role: "user", content: user, ...(req.images?.length ? { images: req.images } : {}) },
   ];
 
-  const signal = sink.begin({ location: online ? "online" : "local", model, reason, skills: req.skills.map((s) => s.name) });
+  const signal = sink.begin({ location: online ? "online" : "local", model, reason, skills: agentSkills.map((s) => s.name) });
   const ctxTokens = online ? 180_000 : Math.min(local?.profile.contextLength ?? 16384, cfg().get<number>("agent.localContextTokens", 32768));
   const maxSteps = cfg().get<number>("agent.maxSteps", 25);
   const started = Date.now();
@@ -165,12 +176,46 @@ export async function runAgent(deps: AssistantDeps, sink: AnswerSink, ui: AgentU
     const bad = checkArgs(name, args);
     if (bad) return { ok: false, out: bad };
     const path = String(args.path ?? ".");
-    const uri = name === "run_command" || name === "search_text" || name === "command_output" || name === "stop_command" ? root.uri : resolveWorkspacePath(path);
+    const uri = ["run_command", "search_text", "command_output", "stop_command", "repo_map", "read_skill"].includes(name) ? root.uri : resolveWorkspacePath(path);
     if (!uri) return { ok: false, out: t("{0} is outside the open workspace.", path) };
     if (online && name === "read_file" && isPrivate(uri)) {
       return { ok: false, out: t("{0} is listed in .aiignore and is never sent to Claude.", relOf(uri)) };
     }
     switch (name) {
+      case "repo_map": {
+        const base = resolveWorkspacePath(String(args.path || ".")) ?? root.uri;
+        const found = await vscode.workspace.findFiles(
+          new vscode.RelativePattern(base, "**/*.{ts,tsx,js,jsx,mjs,cjs,py,c,h,cc,cpp,cxx,hpp,hh,ino,go,rs,java,kt,cs}"),
+          "**/{node_modules,.git,dist,out,build,.next,.venv,venv,__pycache__,target,vendor,third_party}/**",
+          600,
+        );
+        const files: { path: string; text: string }[] = [];
+        for (const f of found) {
+          if (online && isPrivate(f)) continue;
+          try {
+            if ((await vscode.workspace.fs.stat(f)).size > 300 * 1024) continue;
+            files.push({ path: relOf(f), text: await readText(f) });
+          } catch {
+            // unreadable
+          }
+        }
+        const map = repoMap(files, String(args.query ?? req.question).slice(0, 300), online ? 16000 : Math.max(3000, Math.min(8000, ctxTokens / 4)));
+        return { ok: true, out: map || t("No source files found.") };
+      }
+      case "read_skill": {
+        const sk = deps.skills.all.find((x) => x.name === String(args.name).replace(/^\//, ""));
+        if (!sk) return { ok: false, out: `No skill "${String(args.name)}". Skills: ${deps.skills.all.map((x) => x.name).join(", ")}` };
+        const text = sk.reference ?? sk.body;
+        const size = 6000;
+        const parts = Math.max(1, Math.ceil(text.length / size));
+        const n = Math.min(parts, Math.max(1, Number(args.part ?? 1) || 1));
+        return { ok: true, out: `${sk.name} – part ${n} of ${parts}\n\n${text.slice((n - 1) * size, n * size)}` };
+      }
+      case "file_outline": {
+        const text = await readText(uri);
+        const o = outline(relOf(uri), text, 150);
+        return { ok: true, out: `${relOf(uri)}: ${text.split("\n").length} lines\n${o.join("\n") || "(no outline for this file type: use read_file with a line range)"}` };
+      }
       case "list_dir": {
         const entries = await vscode.workspace.fs.readDirectory(uri);
         const isDir = (ty: vscode.FileType) => (ty & vscode.FileType.Directory ? 1 : 0);
@@ -182,7 +227,17 @@ export async function runAgent(deps: AssistantDeps, sink: AnswerSink, ui: AgentU
         return { ok: true, out: list.join("\n") || "(empty)" };
       }
       case "read_file": {
-        const lines = (await readText(uri)).split("\n");
+        const all = await readText(uri);
+        const lines = all.split("\n");
+        // Small context: a big file without a range gives its outline and its start, not the whole text.
+        if (!online && args.start_line === undefined && lines.length > 250) {
+          const o = outline(relOf(uri), all, 80);
+          const head = lines.slice(0, 60).map((l, i) => `${String(i + 1).padStart(4)}  ${l}`).join("\n");
+          return {
+            ok: true,
+            out: `${relOf(uri)} has ${lines.length} lines. Outline:\n${o.join("\n") || "(none)"}\n\nLines 1-60:\n${head}\n[read the part you need with start_line/end_line]`,
+          };
+        }
         const from = Math.max(1, Number(args.start_line ?? 1));
         const to = Math.min(lines.length, Number(args.end_line ?? lines.length));
         const body = lines.slice(from - 1, to).map((l, i) => `${String(from + i).padStart(4)}  ${l}`).join("\n");
@@ -248,7 +303,7 @@ export async function runAgent(deps: AssistantDeps, sink: AnswerSink, ui: AgentU
           timeoutMs: cfg().get<number>("agent.commandTimeoutSec", 120) * 1000,
           onOutput: ui.toolOutput ? (c) => ui.toolOutput!(callId, c) : undefined,
         });
-        return { ok: r.code === 0 || Boolean(r.background), out: formatRun(r, callId, (x) => clip(x)) };
+        return { ok: r.code === 0 || Boolean(r.background), out: formatRun(r, callId, (x) => clip(x, online ? 8000 : 3000)) };
       }
       case "command_output": {
         const r = deps.shell.readNew(String(args.job_id));
@@ -285,6 +340,7 @@ export async function runAgent(deps: AssistantDeps, sink: AnswerSink, ui: AgentU
     for (let step = 1; step <= maxSteps; step++) {
       if (signal.aborted) break;
       // Room for the answer (8k) and the tool list; ~3 chars per token for code.
+      messages = maskObservations(messages, online ? 8 : 3, online ? 8 : 3);
       messages = trimHistory(messages, online ? ctxTokens * 3 : Math.max(8000, (ctxTokens - 8192 - 2500) * 3));
       if (online) {
         const est = estimateTokens(messages.map((m) => m.content).join("\n")) + 2000;

@@ -176,6 +176,7 @@
   "No model that can use tools: run a local one (qwen3, llama3.1...) or sign in to Claude.": "No model that can use tools: run a local one (qwen3, llama3.1...) or sign in to Claude.",
   "No models found. Start Ollama or LM Studio, then scan again.": "No models found. Start Ollama or LM Studio, then scan again.",
   "No skills found yet. Copy skill files into the skills folder.": "No skills found yet. Copy skill files into the skills folder.",
+  "No source files found.": "No source files found.",
   "No uncommitted changes found (or this is not a git repository).": "No uncommitted changes found (or this is not a git repository).",
   "Not signed in to Claude yet": "Not signed in to Claude yet",
   "Note: a claude.ai Pro/Max plan cannot be used here. The API needs a Console account with credits.": "Note: a claude.ai Pro/Max plan cannot be used here. The API needs a Console account with credits.",
