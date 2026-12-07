@@ -2,9 +2,38 @@
   "name": "local-ai-router",
   "displayName": "%displayName%",
   "description": "%description%",
-  "version": "0.12.0",
+  "version": "0.13.0",
   "publisher": "maohuynh",
   "license": "MIT",
+  "icon": "media/icon.png",
+  "preview": true,
+  "pricing": "Free",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/maohuynh-embedded/Aiexcode.git"
+  },
+  "bugs": {
+    "url": "https://github.com/maohuynh-embedded/Aiexcode/issues"
+  },
+  "homepage": "https://github.com/maohuynh-embedded/Aiexcode#readme",
+  "galleryBanner": {
+    "color": "#1e1b4b",
+    "theme": "dark"
+  },
+  "keywords": [
+    "ai",
+    "local ai",
+    "ollama",
+    "lm studio",
+    "llama.cpp",
+    "claude",
+    "agent",
+    "chat",
+    "copilot",
+    "mcp",
+    "offline",
+    "vietnamese"
+  ],
   "engines": {
     "vscode": "^1.104.0"
   },
@@ -208,6 +237,12 @@
         "title": "%command.mcpServers%",
         "category": "AI Router",
         "icon": "$(plug)"
+      },
+      {
+        "command": "localAiRouter.openChatInEditor",
+        "title": "%command.openChatInEditor%",
+        "category": "AI Router",
+        "icon": "$(link-external)"
       }
     ],
     "menus": {
@@ -722,8 +757,9 @@
   "scripts": {
     "build": "esbuild src/extension.ts --bundle --platform=node --format=cjs --target=node18 --external:vscode --outfile=dist/extension.js --sourcemap --minify && esbuild src/webview/chat.ts --bundle --platform=browser --format=iife --target=es2020 --outfile=media/chat.js --minify",
     "typecheck": "tsc --noEmit",
-    "package": "npm run build && vsce package --no-dependencies --allow-missing-repository",
-    "test": "esbuild test/core.test.ts --bundle --platform=node --format=cjs --outfile=out/core.test.js --log-level=error && node --test out/core.test.js"
+    "package": "npm run build && vsce package --no-dependencies",
+    "test": "esbuild test/core.test.ts --bundle --platform=node --format=cjs --outfile=out/core.test.js --log-level=error && node --test out/core.test.js",
+    "publish": "npm run build && vsce publish --no-dependencies"
   },
   "devDependencies": {
     "@types/node": "^20.0.0",

@@ -1,4 +1,4 @@
-# Local AI Router (preview 0.12.0)
+# Local AI Router (preview 0.13.0)
 
 **English** · Tiếng Việt: xem file `README.vi.md`
 
@@ -88,6 +88,8 @@ The agent needs a model that can call tools: a local one such as qwen3, qwen2.5,
 
 ## Mentions, images and commands
 
+- **Chat in an editor tab:** the ⧉ button at the top of the chat (or "AI Router: Open chat in editor tab") moves the chat into a wide editor tab; close the tab to bring it back to the side bar.
+- **Download models from the chat:** `/pull qwen3:8b`, or `/pull` alone for models suggested for your RAM; progress shows in the chat.
 - **@ mentions:** type `@` for a file or folder list (`@src/` adds the folder's file list). Mentioned files go to the AI with your message; `.aiignore` files only go to a local AI. Drag files from the Explorer into the input with **Shift** held to add them as `@path`. Click a mention in a sent message to open it.
 - **Images:** paste (Cmd/Ctrl+V) or drop screenshots into the input (max 5, 5 MB each). They go to vision models only (local models with vision, or Claude).
 - **Context meter:** `◔ 42%` next to the permission button shows how full the model's context was for the last answer.
@@ -163,6 +165,13 @@ Copy the skills you already use with Claude, Codex/OpenAI or ChatGPT into a fold
 
 ## Adding a translation
 UI strings live in `package.nls.json` / `package.nls.vi.json` (commands, settings) and `l10n/bundle.l10n.vi.json` (messages). Copy them with another language code, e.g. `package.nls.ja.json` and `l10n/bundle.l10n.ja.json`.
+
+## Publishing to the Marketplace
+
+1. Create a publisher with the ID `maohuynh` at https://marketplace.visualstudio.com/manage (sign in with a Microsoft account).
+2. Create an Azure DevOps personal access token with the **Marketplace (Manage)** scope (organization: *All accessible organizations*).
+3. `npx vsce login maohuynh` and paste the token, then `npm run publish` (bump `version` in package.json first).
+4. Optional, for VSCodium / Cursor users: publish the same .vsix to Open VSX with `npx ovsx publish local-ai-router-<version>.vsix -p <token>`.
 
 ## Build and test
 ```

@@ -91,6 +91,16 @@ export class OllamaProvider implements Provider {
     return { text: stripThinking(text), inputTokens: last.prompt_eval_count, outputTokens: last.eval_count };
   }
 
+  /** Downloads a model (POST /api/pull), reporting status and percent. */
+  async pull(model: string, onProgress: (status: string, pct?: number) => void, signal?: AbortSignal): Promise<void> {
+    const res = await postRaw(joinUrl(this.baseUrl, "/api/pull"), { model, stream: true }, signal);
+    for await (const line of readLines(res)) {
+      const c = JSON.parse(line) as { status?: string; total?: number; completed?: number; error?: string };
+      if (c.error) throw new Error(c.error);
+      onProgress(c.status ?? "", c.total ? Math.floor(((c.completed ?? 0) / c.total) * 100) : undefined);
+    }
+  }
+
   async chatTools(model: string, messages: AgentMessage[], tools: ToolSpec[], opts: ChatOptions = {}): Promise<ToolChatResult> {
     const wire = messages.map((m) => {
       if (m.role === "assistant") {

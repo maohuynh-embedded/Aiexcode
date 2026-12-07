@@ -6,6 +6,8 @@ import { answerLang, anyPrivate, AnswerSink, AssistantDeps, gather, Mode, pickSk
 import { t } from "./i18n";
 import { ChatMessage, estimateTokens, ImageInput } from "./providers/types";
 import { FileIndex } from "./mentions";
+import { OllamaProvider } from "./providers/ollama";
+import { suggestModels } from "./setup";
 import { fillPrompt, INIT_PROMPT, parseCommandFile, parseSlash, REVIEW_PROMPT, SlashCommand } from "./slashCore";
 import { COMPACT_PROMPT, compacted, fallbackSummary, shouldCompact, stripThink, transcript } from "./compactCore";
 import { systemPrompt } from "./router";
@@ -67,7 +69,7 @@ const MAX_ITEM_CHARS = 20000;
 const MAX_HISTORY = 16;
 const MAX_IMAGES = 5;
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
-const BUILTINS = ["clear", "compact", "init", "review", "model", "mcp", "help"] as const;
+const BUILTINS = ["clear", "compact", "init", "review", "model", "pull", "mcp", "help"] as const;
 const MAX_HISTORY_CHARS = 6000;
 
 function nonce(): string {
@@ -81,6 +83,12 @@ function nonce(): string {
 export class ChatView implements vscode.WebviewViewProvider, AnswerSink, AgentUI {
   static readonly id = "localAiRouter.chat";
   private view?: vscode.WebviewView;
+  /** The chat in an editor tab, when opened there (then the side bar shows a note). */
+  private panel?: vscode.WebviewPanel;
+  /** Where the chat is shown now: the editor tab or the side bar. */
+  private get webview(): vscode.Webview | undefined {
+    return this.panel?.webview ?? this.view?.webview;
+  }
   private ready = false;
   private queue: unknown[] = [];
   private waiters: (() => void)[] = [];
@@ -113,6 +121,7 @@ export class ChatView implements vscode.WebviewViewProvider, AnswerSink, AgentUI
       review: t("Review the uncommitted git changes"),
       model: t("Choose the model for this chat"),
       mcp: t("Show MCP servers and their tools"),
+      pull: t("Download a local model with Ollama (e.g. /pull qwen3:8b)"),
       help: t("Show commands, @ mentions and shortcuts"),
     };
     return BUILTINS.map((name) => ({ name, description: d[name], builtin: true }));
@@ -382,25 +391,74 @@ export class ChatView implements vscode.WebviewViewProvider, AnswerSink, AgentUI
     return this.ctx.globalState.get<Mode>("localAiRouter.chatMode", "auto");
   }
 
-  resolveWebviewView(view: vscode.WebviewView): void {
-    this.view = view;
-    this.ready = false;
+  private chatHtml(webview: vscode.Webview): string {
     const media = vscode.Uri.joinPath(this.ctx.extensionUri, "media");
-    view.webview.options = { enableScripts: true, localResourceRoots: [media] };
     const n = nonce();
-    const script = view.webview.asWebviewUri(vscode.Uri.joinPath(media, "chat.js"));
-    const style = view.webview.asWebviewUri(vscode.Uri.joinPath(media, "chat.css"));
-    const csp = `default-src 'none'; style-src ${view.webview.cspSource}; img-src ${view.webview.cspSource} data:; script-src 'nonce-${n}';`;
-    view.webview.html = `<!DOCTYPE html><html lang="${answerLang()}"><head><meta charset="UTF-8">
+    const script = webview.asWebviewUri(vscode.Uri.joinPath(media, "chat.js"));
+    const style = webview.asWebviewUri(vscode.Uri.joinPath(media, "chat.css"));
+    const csp = `default-src 'none'; style-src ${webview.cspSource}; img-src ${webview.cspSource} data:; script-src 'nonce-${n}';`;
+    return `<!DOCTYPE html><html lang="${answerLang()}"><head><meta charset="UTF-8">
 <meta http-equiv="Content-Security-Policy" content="${csp}">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <link href="${style}" rel="stylesheet"></head>
 <body><div id="app"></div><script nonce="${n}" src="${script}"></script></body></html>`;
-    view.webview.onDidReceiveMessage((m: FromWebview) => this.onMessage(m));
+  }
+
+  private placeholderHtml(): string {
+    return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline';"></head>
+<body style="font-family:var(--vscode-font-family);color:var(--vscode-descriptionForeground);padding:16px;text-align:center">
+<p>${t("The chat is open in an editor tab.")}</p><p><a href="command:localAiRouter.openChat">${t("Show it")}</a></p>
+<p style="font-size:11px">${t("Close the tab to bring the chat back here.")}</p></body></html>`;
+  }
+
+  /** Shows the chat UI in a webview and makes it the active one. */
+  private attach(webview: vscode.Webview): void {
+    this.ready = false;
+    webview.options = { enableScripts: true, enableCommandUris: false, localResourceRoots: [vscode.Uri.joinPath(this.ctx.extensionUri, "media")] };
+    webview.html = this.chatHtml(webview);
+  }
+
+  resolveWebviewView(view: vscode.WebviewView): void {
+    this.view = view;
+    view.webview.onDidReceiveMessage((m: FromWebview) => {
+      if (!this.panel) void this.onMessage(m);
+    });
     view.onDidDispose(() => {
       this.view = undefined;
-      this.ready = false;
+      if (!this.panel) this.ready = false;
     });
+    if (this.panel) this.showPlaceholder();
+    else this.attach(view.webview);
+  }
+
+  private showPlaceholder(): void {
+    if (!this.view) return;
+    this.view.webview.options = { enableScripts: false, enableCommandUris: ["localAiRouter.openChat"] };
+    this.view.webview.html = this.placeholderHtml();
+  }
+
+  /** Moves the chat into an editor tab (or shows that tab). Closing the tab moves it back. */
+  async openInEditor(): Promise<void> {
+    if (this.panel) {
+      this.panel.reveal();
+      return;
+    }
+    const panel = vscode.window.createWebviewPanel(ChatView.id + ".editor", "AI Router", vscode.ViewColumn.Beside, {
+      retainContextWhenHidden: true,
+    });
+    panel.iconPath = vscode.Uri.joinPath(this.ctx.extensionUri, "media", "icon.svg");
+    this.panel = panel;
+    panel.webview.onDidReceiveMessage((m: FromWebview) => {
+      if (this.panel === panel) void this.onMessage(m);
+    });
+    panel.onDidDispose(() => {
+      if (this.panel !== panel) return;
+      this.panel = undefined;
+      if (this.view) this.attach(this.view.webview);
+      else this.ready = false;
+    });
+    this.attach(panel.webview);
+    this.showPlaceholder();
   }
 
   private skillList(): { name: string; description: string }[] {
@@ -481,6 +539,7 @@ export class ChatView implements vscode.WebviewViewProvider, AnswerSink, AgentUI
       denied: t("Denied"),
       untitled: t("Untitled"),
       history: t("Conversation history"),
+      openInEditor: t("Open the chat in an editor tab"),
       local2: t("Local"),
     };
   }
@@ -489,11 +548,13 @@ export class ChatView implements vscode.WebviewViewProvider, AnswerSink, AgentUI
     switch (m.type) {
       case "ready":
         this.ready = true;
-        this.view?.webview.postMessage({
+        this.webview?.postMessage({
           type: "init", strings: this.strings(), mode: this.mode, context: gather(false)?.label ?? "", skills: this.skillList(),
           title: this.session.title, permission: this.permission, commands: this.commandList(),
         });
-        for (const q of this.queue.splice(0)) this.view?.webview.postMessage(q);
+        // A new webview (editor tab, reload): show the conversation again.
+        if (this.session.items.length) this.webview?.postMessage({ type: "restore", title: this.session.title, items: this.session.items });
+        for (const q of this.queue.splice(0)) this.webview?.postMessage(q);
         this.waiters.splice(0).forEach((w) => w());
         return;
       case "send":
@@ -659,6 +720,8 @@ export class ChatView implements vscode.WebviewViewProvider, AnswerSink, AgentUI
       case "mcp":
         await vscode.commands.executeCommand("localAiRouter.mcpServers");
         return;
+      case "pull":
+        return this.pullModel(args);
       case "init":
         return this.ask(shown, INIT_PROMPT + (args ? `\n\nAlso: ${args}` : ""), mode, false, permission === "auto" ? "auto" : "manual");
       case "review": {
@@ -704,18 +767,69 @@ export class ChatView implements vscode.WebviewViewProvider, AnswerSink, AgentUI
         model: c.profile.modelId,
       })),
       { label: "$(cloud) Claude", description: cfg.get<string>("claude.model", "claude-opus-5-5"), mode: "online" },
-      { label: "$(cloud-download) " + t("Install a local model..."), mode: "auto", model: "__install" },
+      { label: "$(cloud-download) " + t("Download a local model..."), mode: "auto", model: "__install" },
     ];
     const pick = await vscode.window.showQuickPick(items, { title: t("Choose the model for this chat") });
     if (!pick) return;
-    if (pick.model === "__install") {
-      await vscode.commands.executeCommand("localAiRouter.setupLocalAi");
-      return;
-    }
+    if (pick.model === "__install") return this.pullModel("");
     if (pick.model !== undefined) await cfg.update("localModel", pick.model, vscode.ConfigurationTarget.Global);
     await this.ctx.globalState.update("localAiRouter.chatMode", pick.mode);
     this.post({ type: "mode", mode: pick.mode });
     this.notice(t("Model: {0}", pick.label.replace(/^\$\([\w-]+\)\s*/, "")));
+  }
+
+  /** Downloads a model through Ollama's API with progress in the chat. */
+  private async pullModel(name: string): Promise<void> {
+    const ep = vscode.workspace.getConfiguration("localAiRouter").get<{ kind: string; url: string }[]>("endpoints", []).find((e) => e.kind === "ollama");
+    const ollama = new OllamaProvider("pull", "Ollama", ep?.url ?? "http://localhost:11434");
+    try {
+      await ollama.listModels(AbortSignal.timeout(3000));
+    } catch {
+      this.notice(t("Ollama is not running. Install or start it first."));
+      await vscode.commands.executeCommand("localAiRouter.setupLocalAi");
+      return;
+    }
+    if (!name) {
+      const s = suggestModels();
+      const ram = Math.round(os.totalmem() / 1024 ** 3);
+      type P = vscode.QuickPickItem & { id?: string };
+      const items: P[] = [
+        { label: s.chat, description: t("chat, explain, refactor"), id: s.chat },
+        { label: s.autocomplete, description: t("inline code suggestions"), id: s.autocomplete },
+        { label: ram >= 24 ? "qwen2.5vl:7b" : "gemma3:4b", description: t("reads images and diagrams"), id: ram >= 24 ? "qwen2.5vl:7b" : "gemma3:4b" },
+        { label: "$(edit) " + t("Other model name..."), id: "" },
+      ];
+      const pick = await vscode.window.showQuickPick(items, { title: t("Models suggested for this machine ({0} GB RAM)", ram) });
+      if (!pick) return;
+      name =
+        pick.id ||
+        (await vscode.window.showInputBox({ prompt: t("Model name from ollama.com/library, e.g. qwen3:8b"), validateInput: (v) => (/^[\w./:-]+$/.test(v.trim()) ? "" : t("Invalid name")) }))?.trim() ||
+        "";
+      if (!name) return;
+    }
+    if (!/^[\w./:-]+$/.test(name)) {
+      this.notice(t("Invalid model name: {0}", name));
+      return;
+    }
+    const ctrl = new AbortController();
+    this.current = { ctrl, text: "" };
+    let last = "";
+    try {
+      await ollama.pull(
+        name,
+        (status, pct) => {
+          const line = pct !== undefined ? `${t("Downloading {0}", name)} · ${status} · ${pct}%` : `${name} · ${status}`;
+          if (line !== last) this.status((last = line));
+        },
+        ctrl.signal,
+      );
+      this.notice(t("Model {0} is ready.", name));
+      await vscode.commands.executeCommand("localAiRouter.refresh");
+    } catch (err) {
+      this.notice(ctrl.signal.aborted ? t("Download stopped.") : t("Download failed: {0}", err instanceof Error ? err.message : String(err)));
+    } finally {
+      this.current = undefined;
+    }
   }
 
   /** `git diff HEAD` and untracked files of the first workspace folder. */
@@ -781,6 +895,10 @@ export class ChatView implements vscode.WebviewViewProvider, AnswerSink, AgentUI
 
   /** Shows the chat panel and waits until it can receive messages. */
   async reveal(): Promise<AnswerSink> {
+    if (this.panel) {
+      this.panel.reveal(undefined, true);
+      return this;
+    }
     try {
       await vscode.commands.executeCommand(`${ChatView.id}.focus`);
     } catch {
@@ -805,7 +923,7 @@ export class ChatView implements vscode.WebviewViewProvider, AnswerSink, AgentUI
   }
 
   private post(msg: unknown): void {
-    if (this.view && this.ready) void this.view.webview.postMessage(msg);
+    if (this.webview && this.ready) void this.webview.postMessage(msg);
     else this.queue.push(msg);
   }
 

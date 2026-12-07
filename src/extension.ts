@@ -210,6 +210,7 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand("localAiRouter.refresh", refresh),
     vscode.commands.registerCommand("localAiRouter.openChat", () => chatView.reveal()),
     vscode.commands.registerCommand("localAiRouter.mcpServers", () => mcp.showStatus()),
+    vscode.commands.registerCommand("localAiRouter.openChatInEditor", () => chatView.openInEditor()),
     vscode.commands.registerCommand("localAiRouter.showSkills", () => skills.show()),
     vscode.commands.registerCommand("localAiRouter.openSkillsFolder", () => skills.openFolder()),
     vscode.commands.registerCommand("localAiRouter.reloadSkills", async () => {

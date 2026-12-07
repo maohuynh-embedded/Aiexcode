@@ -69,6 +69,7 @@ function md(text: string): string {
 app.innerHTML = `
 <div class="top">
   <span id="title" class="title"></span>
+  <button class="icon" id="popout"><svg viewBox="0 0 16 16"><path d="M9 2h5v5h-1V3.7L8.4 8.3l-.7-.7L12.3 3H9V2ZM3 4h4v1H3v8h8V9h1v5H2V4h1Z"/></svg></button>
   <button class="icon" id="history"><svg viewBox="0 0 16 16"><path d="M8 1.5a6.5 6.5 0 1 1-6.3 8.1l1-.3A5.5 5.5 0 1 0 3.3 4.6H5.5v1H1.8V1.9h1v1.9A6.5 6.5 0 0 1 8 1.5Zm-.5 3h1v3.3l2.4 1.4-.5.9-2.9-1.7V4.5Z"/></svg></button>
   <button class="icon" id="new"><svg viewBox="0 0 16 16"><path d="M7.5 2h1v5.5H14v1H8.5V14h-1V8.5H2v-1h5.5V2Z"/></svg></button>
 </div>
@@ -604,6 +605,7 @@ window.addEventListener("message", (e) => {
       renderPerm();
       (document.getElementById("history") as HTMLButtonElement).title = S.history;
       (document.getElementById("new") as HTMLButtonElement).title = S.newChat;
+      (document.getElementById("popout") as HTMLButtonElement).title = S.openInEditor ?? "";
       setTitle(m.title);
       input.placeholder = S.placeholder;
       setBusy(false);
@@ -804,6 +806,7 @@ document.addEventListener("click", (e) => {
   if (el.id === "send") return send();
   if (el.id === "new") return vscode.postMessage({ type: "newChat" });
   if (el.id === "history") return vscode.postMessage({ type: "history" });
+  if (el.id === "popout") return vscode.postMessage({ type: "command", id: "localAiRouter.openChatInEditor" });
   if (el.id === "perm") return cyclePerm();
   if (el.dataset.plan) {
     el.closest(".planready")?.remove();

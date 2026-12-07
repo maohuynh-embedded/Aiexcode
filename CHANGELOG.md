@@ -1,0 +1,38 @@
+# Changelog
+
+## 0.13.0
+- Chat in an editor tab (⧉ button or "AI Router: Open chat in editor tab").
+- `/pull` downloads Ollama models with progress in the chat; `/model` offers it too.
+- Marketplace metadata: icon, repository, keywords, changelog.
+
+## 0.12.0
+- Agent commands stream their output live, with Stop and Run in background; long commands move to the background; `command_output` and `stop_command` tools; background jobs listed above the input.
+- MCP servers (stdio, streamable HTTP, SSE) from `.vscode/mcp.json`, `.mcp.json` or `localAiRouter.mcp.servers`; `/mcp`.
+- Skill auto-selection reads the whole description; smaller file reads for local agents.
+- 33 compact skills for local models in the repository's `.ai-skills/`.
+
+## 0.11.1
+- Fix "fetch failed" when a big local model needs more than 5 minutes before answering; clearer connection errors with one retry.
+
+## 0.11.0
+- `@file` / `@folder` mentions, drag and drop from the Explorer, pasted images for vision models.
+- Context meter, auto-compact and `/compact`; `/init`, `/review`, `/model`, `/clear`, `/help` and custom commands in `.ai-commands/`; ↑ / ↓ input history.
+
+## 0.10.0
+- Checkpoints per turn: files-changed card, review diffs, undo file / turn, rewind code and/or conversation.
+- Plan mode, task list, thinking display.
+
+## 0.9.0
+- Agent mode: Ask / Manual / Auto-run with tool calling for Ollama, OpenAI-compatible servers and Claude. Safer Apply buttons.
+
+## 0.8.0
+- Chat in the secondary side bar with a Claude Code-like layout and saved conversations.
+
+## 0.7.0
+- Models in VS Code's Chat model picker and the `@router` chat participant.
+
+## 0.6.0
+- Skills folder shared by every model (Claude / Codex / ChatGPT formats).
+
+## 0.5.0 and earlier
+- Chat panel with Apply, local-first routing with Claude for advanced tasks, inline suggestions, test generation, token tracking and budgets, `.aiignore`, English and Vietnamese.

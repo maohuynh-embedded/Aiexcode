@@ -87,5 +87,6 @@
   "command.mcpServers": "MCP servers",
   "config.mcp.enabled": "Cho agent dùng công cụ của các MCP server (chế độ Duyệt từng bước / Tự làm). Server lấy từ .vscode/mcp.json, .mcp.json và localAiRouter.mcp.servers.",
   "config.mcp.servers": "Các MCP server cho agent, cùng định dạng `servers` của `.vscode/mcp.json`: `{ \"tên\": { \"command\": \"npx\", \"args\": [...] } }` hoặc `{ \"tên\": { \"type\": \"http\", \"url\": \"https://...\" } }`. Mỗi server hỏi một lần trước khi chạy.",
-  "config.mcp.maxTools": "Số công cụ MCP tối đa đưa cho model (model local nhỏ dễ rối khi danh sách công cụ dài)."
+  "config.mcp.maxTools": "Số công cụ MCP tối đa đưa cho model (model local nhỏ dễ rối khi danh sách công cụ dài).",
+  "command.openChatInEditor": "Mở chat trong tab editor"
 }
