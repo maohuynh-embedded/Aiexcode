@@ -37,15 +37,22 @@ function md(text: string): string {
 
 app.innerHTML = `
 <div class="top">
-  <div class="modes" title=""></div>
-  <button class="icon" id="new"></button>
+  <span id="title" class="title"></span>
+  <button class="icon" id="history"><svg viewBox="0 0 16 16"><path d="M8 1.5a6.5 6.5 0 1 1-6.3 8.1l1-.3A5.5 5.5 0 1 0 3.3 4.6H5.5v1H1.8V1.9h1v1.9A6.5 6.5 0 0 1 8 1.5Zm-.5 3h1v3.3l2.4 1.4-.5.9-2.9-1.7V4.5Z"/></svg></button>
+  <button class="icon" id="new"><svg viewBox="0 0 16 16"><path d="M7.5 2h1v5.5H14v1H8.5V14h-1V8.5H2v-1h5.5V2Z"/></svg></button>
 </div>
 <div id="log"></div>
 <div class="composer">
-  <div class="ctx"><label><input type="checkbox" id="inc" checked> <span id="ctxLabel"></span></label></div>
   <div id="skillMenu" class="skill-menu" hidden></div>
-  <textarea id="input" rows="3"></textarea>
-  <div class="row"><span class="hint" id="hint"></span><button id="send" class="primary"></button></div>
+  <div class="box">
+    <textarea id="input" rows="2"></textarea>
+    <div class="bar">
+      <label class="ctxchip" id="ctxChip"><input type="checkbox" id="inc" checked><span id="ctxLabel"></span></label>
+      <span class="spacer"></span>
+      <div class="modes" title=""></div>
+      <button id="send" class="send"></button>
+    </div>
+  </div>
 </div>`;
 const log = document.getElementById("log")!;
 const input = document.getElementById("input") as HTMLTextAreaElement;
@@ -53,6 +60,11 @@ const sendBtn = document.getElementById("send") as HTMLButtonElement;
 const inc = document.getElementById("inc") as HTMLInputElement;
 const ctxLabel = document.getElementById("ctxLabel")!;
 const modes = app.querySelector(".modes") as HTMLDivElement;
+const titleEl = document.getElementById("title")!;
+function setTitle(t?: string) {
+  titleEl.textContent = t || S.untitled || "";
+  titleEl.title = titleEl.textContent;
+}
 const skillMenu = document.getElementById("skillMenu") as HTMLDivElement;
 let menuItems: string[] = [];
 let menuIndex = 0;
@@ -96,7 +108,12 @@ skillMenu.addEventListener("mousedown", (e) => {
   e.preventDefault();
   chooseSkill(el.dataset.skill!);
 });
+function autoGrow() {
+  input.style.height = "auto";
+  input.style.height = Math.min(input.scrollHeight, 240) + "px";
+}
 input.addEventListener("input", () => {
+  autoGrow();
   menuIndex = 0;
   updateSkillMenu();
 });
@@ -120,8 +137,12 @@ function renderModes() {
     .join("");
 }
 
+const LOGO = `<svg class="logo" viewBox="0 0 48 48"><circle cx="24" cy="24" r="6" /><g stroke-width="3" stroke-linecap="round">
+<path d="M24 4v10M24 34v10M4 24h10M34 24h10M9.9 9.9l7 7M31.1 31.1l7 7M38.1 9.9l-7 7M16.9 31.1l-7 7"/></g></svg>`;
+
 function welcome() {
-  log.innerHTML = `<div class="welcome"><h3>${esc(S.welcomeTitle)}</h3><p>${esc(S.welcomeText)}</p>
+  setTitle("");
+  log.innerHTML = `<div class="welcome">${LOGO}<h2>AI Router</h2><p>${esc(S.welcomeText)}</p>
 <div class="quick">
 <button data-cmd="localAiRouter.explain">${esc(S.explain)}</button>
 <button data-cmd="localAiRouter.generateTests">${esc(S.tests)}</button>
@@ -131,7 +152,10 @@ function welcome() {
 
 function setBusy(b: boolean) {
   busy = b;
-  sendBtn.textContent = b ? S.stop : S.send;
+  sendBtn.innerHTML = b
+    ? '<svg viewBox="0 0 16 16"><rect x="4" y="4" width="8" height="8" rx="1"/></svg>'
+    : '<svg viewBox="0 0 16 16"><path d="M8 2.5 13 7.5l-.7.7L8.5 4.4V14h-1V4.4L3.7 8.2 3 7.5l5-5Z"/></svg>';
+  sendBtn.title = b ? S.stop : S.send;
   sendBtn.classList.toggle("stop", b);
 }
 
@@ -143,6 +167,7 @@ function send() {
   const text = input.value.trim();
   if (!text) return;
   input.value = "";
+  autoGrow();
   setBusy(true);
   vscode.postMessage({ type: "send", text, mode, includeContext: inc.checked && !!ctxLabel.dataset.has });
 }
@@ -151,7 +176,7 @@ function addUser(text: string, context?: string) {
   log.querySelector(".welcome")?.remove();
   const el = document.createElement("div");
   el.className = "msg user";
-  el.innerHTML = `<div class="who">${esc(S.you)}${context ? ` <span class="chip">📎 ${esc(context)}</span>` : ""}</div><div class="body">${esc(text).replace(/\n/g, "<br>")}</div>`;
+  el.innerHTML = `${context ? `<div class="ref">📎 ${esc(context)}</div>` : ""}<div class="body">${esc(text).replace(/\n/g, "<br>")}</div>`;
   log.appendChild(el);
   pending(true);
   scroll();
@@ -172,6 +197,40 @@ function pending(on: boolean, text?: string) {
   }
 }
 
+function metaHtml(m: { location: string; model: string; reason?: string; skills?: string[] }): string {
+  const where = m.location === "local" ? esc(S.local) : "Claude";
+  return `<div class="meta" title="${esc(m.reason ?? "")}"><span class="dot ${m.location}"></span>${where} · ${esc(m.model)}${
+    m.reason ? `<span class="reason"> — ${esc(m.reason)}</span>` : ""
+  }</div>`;
+}
+
+/** Rebuilds a saved conversation (no Apply buttons: the file links are gone). */
+function restore(items: any[]) {
+  codes.length = 0;
+  log.innerHTML = "";
+  currentCanApply = false;
+  for (const it of items) {
+    if (it.kind === "user") {
+      addUser(it.text, it.context);
+      pending(false);
+    } else if (it.kind === "ai") {
+      begin({ ...it, id: -1, canApply: false });
+      answerText = it.text ?? "";
+      paint();
+      answerEl?.querySelector(".cursor")?.remove();
+      if (answerEl) (answerEl.querySelector(".note") as HTMLElement).textContent = it.note ?? "";
+      answerEl = answerBody = undefined;
+    } else if (it.kind === "error") {
+      const el = document.createElement("div");
+      el.className = "msg error";
+      el.textContent = "⚠ " + it.message;
+      log.appendChild(el);
+    }
+  }
+  if (!items.length) welcome();
+  scroll();
+}
+
 function begin(m: { location: string; model: string; reason?: string; id: number; canApply: boolean; skills?: string[] }) {
   currentAnswer = m.id;
   currentCanApply = m.canApply;
@@ -180,9 +239,7 @@ function begin(m: { location: string; model: string; reason?: string; id: number
   codeBase = codes.length;
   answerEl = document.createElement("div");
   answerEl.className = `msg ai ${m.location}`;
-  const badge = m.location === "local" ? `🖥 ${esc(S.local)}` : "☁️ Claude";
-  answerEl.innerHTML = `<div class="who"><span class="badge ${m.location}">${badge}</span> <span class="model">${esc(m.model)}</span></div>
-${m.reason ? `<div class="reason">${esc(m.reason)}</div>` : ""}${
+  answerEl.innerHTML = metaHtml(m) + `${
     m.skills?.length ? `<div class="skills">${esc(S.skills)}: ${m.skills.map((n) => `<span class="chip">/${esc(n)}</span>`).join(" ")}</div>` : ""
   }<div class="body md"><span class="cursor"></span></div><div class="note"></div>`;
   answerBody = answerEl.querySelector(".body") as HTMLElement;
@@ -206,8 +263,10 @@ window.addEventListener("message", (e) => {
       S = m.strings;
       mode = m.mode;
       skills = m.skills ?? [];
+      (document.getElementById("history") as HTMLButtonElement).title = S.history;
+      (document.getElementById("new") as HTMLButtonElement).title = S.newChat;
+      setTitle(m.title);
       input.placeholder = S.placeholder;
-      (document.getElementById("new") as HTMLButtonElement).textContent = "＋ " + S.newChat;
       setBusy(false);
       renderModes();
       setContext(m.context);
@@ -215,6 +274,14 @@ window.addEventListener("message", (e) => {
       break;
     case "context":
       setContext(m.label);
+      break;
+    case "title":
+      setTitle(m.title);
+      break;
+    case "restore":
+      setTitle(m.title);
+      restore(m.items ?? []);
+      setBusy(false);
       break;
     case "skills":
       skills = m.skills ?? [];
@@ -286,6 +353,7 @@ document.addEventListener("click", (e) => {
   if (!el) return;
   if (el.id === "send") return send();
   if (el.id === "new") return vscode.postMessage({ type: "newChat" });
+  if (el.id === "history") return vscode.postMessage({ type: "history" });
   if (el.dataset.mode) {
     mode = el.dataset.mode as Mode;
     renderModes();

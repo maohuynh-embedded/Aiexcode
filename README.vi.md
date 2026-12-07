@@ -1,4 +1,4 @@
-# Local AI Router (bản thử nghiệm 0.7.0)
+# Local AI Router (bản thử nghiệm 0.8.0)
 
 **Tiếng Việt** · English: see `README.md`
 
@@ -51,6 +51,9 @@ Bôi đen một hàm rồi chạy **AI Router: Sinh test** (có trong menu chu�
 - Lý do mỗi lần chọn local hay online được ghi ở Output → "AI Router".
 
 ## Khung chat
+
+Khung chat giờ nằm ở **thanh bên phải** (secondary side bar), cạnh Chat và Claude Code, có tên cuộc trò chuyện, nút **Lịch sử** (🕘, mở lại các cuộc trò chuyện cũ trong workspace) và **Chat mới** (＋). Ô nhập chứa chip file đính kèm, nút chuyển Tự động / Local / Claude và nút gửi. Nếu chưa thấy, chạy "AI Router: Mở khung chat" (Ctrl+Shift+I) hoặc View > Appearance > Secondary Side Bar.
+
 Bấm biểu tượng **AI Router** ở thanh bên → **Chat** (hoặc **Ctrl+Shift+I** trên macOS, Ctrl+Alt+I trên máy khác). Dùng giống Copilot Chat:
 - Gõ câu hỏi; câu trả lời hiện dần với markdown và code. **Dừng** để huỷ.
 - Ô 📎 đính kèm file hoặc đoạn code đang chọn. Hội thoại được nhớ cho tới khi bấm **Chat mới**.

@@ -2,7 +2,7 @@
   "name": "local-ai-router",
   "displayName": "%displayName%",
   "description": "%description%",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "publisher": "maohuynh",
   "license": "MIT",
   "engines": {
@@ -24,18 +24,27 @@
           "title": "%container.title%",
           "icon": "media/icon.svg"
         }
+      ],
+      "secondarySidebar": [
+        {
+          "id": "localAiRouterChat",
+          "title": "AI Router",
+          "icon": "media/icon.svg"
+        }
       ]
     },
     "views": {
       "localAiRouter": [
         {
+          "id": "localAiRouter.providers",
+          "name": "%view.providers%"
+        }
+      ],
+      "localAiRouterChat": [
+        {
           "type": "webview",
           "id": "localAiRouter.chat",
           "name": "%view.chat%"
-        },
-        {
-          "id": "localAiRouter.providers",
-          "name": "%view.providers%"
         }
       ]
     },
@@ -224,7 +233,7 @@
         },
         {
           "command": "localAiRouter.showSkills",
-          "when": "view == localAiRouter.providers || view == localAiRouter.chat",
+          "when": "view == localAiRouter.providers",
           "group": "navigation@5"
         }
       ],

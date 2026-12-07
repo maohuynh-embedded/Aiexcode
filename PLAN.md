@@ -50,3 +50,7 @@ Mục tiêu: kết nối các AI đang dùng (local: Qwen 3.5, Gemma qua Ollama/
 - Sửa lỗi "command 'localAiRouter.chat.focus' not found": mở side bar AI Router rồi thử lại, nếu vẫn lỗi thì gợi ý tải lại cửa sổ.
 - Yêu cầu VS Code 1.104 trở lên.
 - Việc tiếp theo có thể làm: gọi tool để dùng được ở chế độ Agent.
+
+## v0.8.0
+- Khung chat chuyển sang thanh bên phải, giao diện giống Claude Code: tên cuộc trò chuyện, Lịch sử, Chat mới, ô nhập bo tròn có chip file, chế độ và nút gửi.
+- Lưu cuộc trò chuyện theo workspace (tối đa 30), mở lại từ Lịch sử.

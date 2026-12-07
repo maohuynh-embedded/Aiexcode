@@ -10,6 +10,7 @@ type FromWebview =
   | { type: "send"; text: string; mode: Mode; includeContext: boolean }
   | { type: "stop" }
   | { type: "newChat" }
+  | { type: "history" }
   | { type: "copy"; code: string }
   | { type: "insert"; code: string }
   | { type: "replace"; code: string }
@@ -18,6 +19,23 @@ type FromWebview =
   | { type: "command"; id: string }
   | { type: "setMode"; mode: Mode };
 
+/** One shown item of a conversation, kept so it can be reopened from History. */
+type Item =
+  | { kind: "user"; text: string; context?: string }
+  | { kind: "ai"; location: "local" | "online"; model: string; reason?: string; skills?: string[]; text: string; note?: string }
+  | { kind: "error"; message: string };
+
+interface Session {
+  id: string;
+  title: string;
+  updated: number;
+  items: Item[];
+  history: ChatMessage[];
+}
+
+const SESSIONS_KEY = "localAiRouter.sessions";
+const MAX_SESSIONS = 30;
+const MAX_ITEM_CHARS = 20000;
 const MAX_HISTORY = 8;
 const MAX_HISTORY_CHARS = 6000;
 
@@ -43,6 +61,53 @@ export class ChatView implements vscode.WebviewViewProvider, AnswerSink {
   private pendingTarget?: ApplyTarget;
   private targets = new Map<number, ApplyTarget>();
   private nextAnswer = 1;
+  private session: Session = ChatView.emptySession();
+
+  private static emptySession(): Session {
+    return { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), title: "", updated: Date.now(), items: [], history: [] };
+  }
+
+  private sessions(): Session[] {
+    return this.ctx.workspaceState.get<Session[]>(SESSIONS_KEY, []);
+  }
+
+  private async saveSession(): Promise<void> {
+    const s = this.session;
+    if (!s.items.length) return;
+    s.updated = Date.now();
+    s.history = this.history.slice(-MAX_HISTORY * 2);
+    const rest = this.sessions().filter((x) => x.id !== s.id);
+    await this.ctx.workspaceState.update(SESSIONS_KEY, [s, ...rest].slice(0, MAX_SESSIONS));
+  }
+
+  private startNewSession(): void {
+    this.current?.ctrl.abort();
+    void this.saveSession();
+    this.session = ChatView.emptySession();
+    this.history = [];
+    this.targets.clear();
+    this.post({ type: "clear" });
+  }
+
+  private async showHistory(): Promise<void> {
+    const list = this.sessions();
+    if (!list.length) {
+      vscode.window.showInformationMessage(t("No earlier conversations in this workspace yet."));
+      return;
+    }
+    const when = (ms: number) => new Date(ms).toLocaleString();
+    const pick = await vscode.window.showQuickPick(
+      list.map((s) => ({ label: s.title || t("Untitled"), description: when(s.updated), detail: t("{0} messages", String(s.items.length)), s })),
+      { title: t("Conversation history"), placeHolder: t("Pick a conversation to reopen"), matchOnDetail: true },
+    );
+    if (!pick) return;
+    this.current?.ctrl.abort();
+    await this.saveSession();
+    this.session = { ...pick.s, items: [...pick.s.items] };
+    this.history = [...pick.s.history];
+    this.targets.clear();
+    this.post({ type: "restore", title: this.session.title, items: this.session.items });
+  }
 
   constructor(private readonly ctx: vscode.ExtensionContext) {
     const update = () => this.post({ type: "context", label: gather(false)?.label ?? "" });
@@ -121,6 +186,9 @@ export class ChatView implements vscode.WebviewViewProvider, AnswerSink {
       refactor: t("Refactor"),
       thinking: t("Working..."),
       skills: t("Skills"),
+      untitled: t("Untitled"),
+      history: t("Conversation history"),
+      local2: t("Local"),
     };
   }
 
@@ -128,7 +196,7 @@ export class ChatView implements vscode.WebviewViewProvider, AnswerSink {
     switch (m.type) {
       case "ready":
         this.ready = true;
-        this.view?.webview.postMessage({ type: "init", strings: this.strings(), mode: this.mode, context: gather(false)?.label ?? "", skills: this.skillList() });
+        this.view?.webview.postMessage({ type: "init", strings: this.strings(), mode: this.mode, context: gather(false)?.label ?? "", skills: this.skillList(), title: this.session.title });
         for (const q of this.queue.splice(0)) this.view?.webview.postMessage(q);
         this.waiters.splice(0).forEach((w) => w());
         return;
@@ -138,10 +206,10 @@ export class ChatView implements vscode.WebviewViewProvider, AnswerSink {
         this.current?.ctrl.abort();
         return;
       case "newChat":
-        this.current?.ctrl.abort();
-        this.history = [];
-        this.targets.clear();
-        this.post({ type: "clear" });
+        this.startNewSession();
+        return;
+      case "history":
+        await this.showHistory();
         return;
       case "setMode":
         await this.ctx.globalState.update("localAiRouter.chatMode", m.mode);
@@ -215,7 +283,7 @@ export class ChatView implements vscode.WebviewViewProvider, AnswerSink {
     } catch {
       // Older VS Code, or the view was moved/hidden: open the AI Router side bar, then try again.
       try {
-        await vscode.commands.executeCommand("workbench.view.extension.localAiRouter");
+        await vscode.commands.executeCommand("workbench.view.extension.localAiRouterChat");
         await vscode.commands.executeCommand(`${ChatView.id}.focus`);
       } catch {
         const reload = t("Reload window");
@@ -241,12 +309,18 @@ export class ChatView implements vscode.WebviewViewProvider, AnswerSink {
   // ── AnswerSink ──
   user(text: string, contextLabel?: string, target?: ApplyTarget): void {
     this.pendingTarget = target;
+    if (!this.session.title) {
+      this.session.title = text.replace(/\s+/g, " ").trim().slice(0, 60);
+      this.post({ type: "title", title: this.session.title });
+    }
+    this.session.items.push({ kind: "user", text: text.slice(0, MAX_ITEM_CHARS), context: contextLabel });
     this.post({ type: "user", text, context: contextLabel });
   }
   begin(meta: { location: "local" | "online"; model: string; reason?: string; skills?: string[] }): AbortSignal {
     this.current = { ctrl: new AbortController(), text: "" };
     const id = this.nextAnswer++;
     if (this.pendingTarget) this.targets.set(id, this.pendingTarget);
+    this.session.items.push({ kind: "ai", ...meta, text: "" });
     this.post({ type: "begin", ...meta, id, canApply: Boolean(this.pendingTarget) });
     return this.current.ctrl.signal;
   }
@@ -255,11 +329,21 @@ export class ChatView implements vscode.WebviewViewProvider, AnswerSink {
     this.post({ type: "delta", text });
   }
   end(note: string): void {
+    const last = this.session.items[this.session.items.length - 1];
+    if (last?.kind === "ai") {
+      last.text = (this.current?.text ?? "").slice(0, MAX_ITEM_CHARS);
+      last.note = note;
+    }
     this.post({ type: "end", note });
+    void this.saveSession();
     this.current = undefined;
   }
   fail(message: string): void {
+    const last = this.session.items[this.session.items.length - 1];
+    if (last?.kind === "ai" && this.current) last.text = this.current.text.slice(0, MAX_ITEM_CHARS);
+    this.session.items.push({ kind: "error", message });
     this.post({ type: "fail", message });
+    void this.saveSession();
     this.current = undefined;
   }
   status(text: string): void {

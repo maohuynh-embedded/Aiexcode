@@ -1,4 +1,4 @@
-# Local AI Router (preview 0.7.0)
+# Local AI Router (preview 0.8.0)
 
 **English** · Tiếng Việt: xem file `README.vi.md`
 
@@ -51,6 +51,9 @@ Select a function and run **AI Router: Generate tests** (also in the right-click
 - Why each request went local or online is logged in Output → "AI Router".
 
 ## Chat panel
+
+The chat now sits in the **right-hand (secondary) side bar**, next to Chat and Claude Code, with a conversation title, **History** (🕘, reopen earlier conversations of this workspace) and **New chat** (＋). The input box holds the attached-file chip, the Auto / Local / Claude switch and the send button. If you do not see it, run "AI Router: Open chat" (Ctrl+Shift+I) or View > Appearance > Secondary Side Bar.
+
 Click the **AI Router** icon in the activity bar → **Chat** (or **Ctrl+Shift+I** on macOS, Ctrl+Alt+I elsewhere). It works like Copilot Chat:
 - Type a question; answers stream in with formatted markdown and code. **Stop** cancels.
 - The 📎 checkbox attaches the current file or selection. The conversation is remembered until **New chat**.
