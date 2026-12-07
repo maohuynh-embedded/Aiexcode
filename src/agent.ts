@@ -9,7 +9,7 @@ import {
 } from "./agentCore";
 import { t } from "./i18n";
 import { findSecrets, isIgnored, redactSecrets } from "./privacy";
-import { AgentMessage, ChatMessage, estimateTokens, Provider } from "./providers/types";
+import { AgentMessage, ChatMessage, estimateTokens, isConnectionError, Provider } from "./providers/types";
 import { LocalCandidate } from "./router";
 import { renderSkills, Skill } from "./skillsCore";
 import { fmtTokens } from "./usage";
@@ -284,14 +284,33 @@ export async function runAgent(deps: AssistantDeps, sink: AnswerSink, ui: AgentU
         }
       }
       if (step > 1) sink.status(t("Step {0}...", step));
-      const res = await provider.chatTools!(model, messages, tools, {
-        signal,
-        onToken: (s) => sink.append(s),
-        onThinking: sink.thinking ? (s) => sink.thinking!(s) : undefined,
-        think: online || cfg().get<boolean>("agent.showThinking", true) ? (online ? true : local?.profile.thinking) : false,
-        maxTokens: online ? 32000 : 8192,
-        contextTokens: ctxTokens,
-      });
+      const call = () =>
+        provider.chatTools!(model, messages, tools, {
+          signal,
+          onToken: (s) => sink.append(s),
+          onThinking: sink.thinking ? (s) => sink.thinking!(s) : undefined,
+          think: online || cfg().get<boolean>("agent.showThinking", true) ? (online ? true : local?.profile.thinking) : false,
+          maxTokens: online ? 32000 : 8192,
+          contextTokens: ctxTokens,
+        });
+      let res: Awaited<ReturnType<typeof call>>;
+      try {
+        res = await call();
+      } catch (err) {
+        // A local server that dropped the connection (restart, memory) often works on a second try.
+        if (online || signal.aborted || !isConnectionError(err)) throw err;
+        deps.log.appendLine(`agent: ${err instanceof Error ? err.message : String(err)}; retrying`);
+        sink.status(t("The local AI dropped the connection. Trying again..."));
+        await new Promise((r) => setTimeout(r, 3000));
+        try {
+          res = await call();
+        } catch (err2) {
+          if (!isConnectionError(err2)) throw err2;
+          throw new Error(
+            t("{0}. If the model ran out of memory, lower localAiRouter.agent.localContextTokens (now {1}) or use a smaller model.", err2 instanceof Error ? err2.message : String(err2), String(ctxTokens)),
+          );
+        }
+      }
       totalIn += res.inputTokens ?? 0;
       sink.contextUsage?.((res.inputTokens ?? 0) + (res.outputTokens ?? 0), ctxTokens, model);
       totalOut += res.outputTokens ?? 0;

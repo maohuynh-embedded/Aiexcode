@@ -1,4 +1,4 @@
-# Local AI Router (bản thử nghiệm 0.11.0)
+# Local AI Router (bản thử nghiệm 0.11.1)
 
 **Tiếng Việt** · English: see `README.md`
 

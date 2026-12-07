@@ -130,18 +130,74 @@ export function joinUrl(base: string, path: string): string {
   return base.replace(/\/+$/, "") + path;
 }
 
-export async function postRaw(url: string, body: unknown, signal?: AbortSignal): Promise<Response> {
-  const res = await fetch(url, {
-    method: "POST",
-    signal,
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(body),
+/**
+ * POST with a streamed answer. Uses node:http instead of fetch: fetch gives up ("fetch failed")
+ * when a big local model needs more than 5 minutes before its first byte, e.g. a long agent context.
+ */
+export async function postRaw(url: string, body: unknown, signal?: AbortSignal, headers: Record<string, string> = {}): Promise<Response> {
+  const u = new URL(url);
+  const lib = u.protocol === "https:" ? await import("node:https") : await import("node:http");
+  const { Readable } = await import("node:stream");
+  const data = Buffer.from(JSON.stringify(body));
+  const res = await new Promise<import("node:http").IncomingMessage>((resolve, reject) => {
+    const req = lib.request(
+      u,
+      { method: "POST", headers: { "content-type": "application/json", "content-length": String(data.length), ...headers } },
+      resolve,
+    );
+    req.setTimeout(0);
+    req.on("error", (err) => reject(signal?.aborted ? abortError() : connectionError(url, err)));
+    if (signal) {
+      if (signal.aborted) return reject(abortError());
+      signal.addEventListener("abort", () => req.destroy(abortError()), { once: true });
+    }
+    req.end(data);
   });
-  if (!res.ok) {
-    const text = await res.text().catch(() => "");
-    throw new ProviderError(`HTTP ${res.status} ${url}${text ? `: ${text.slice(0, 300)}` : ""}`);
+  if (signal) signal.addEventListener("abort", () => res.destroy(abortError()), { once: true });
+  const status = res.statusCode ?? 0;
+  const out = new Response(status === 204 ? null : (Readable.toWeb(res) as unknown as ReadableStream), {
+    status: status || 200,
+    headers: Object.entries(res.headers).flatMap(([k, v]) => (v === undefined ? [] : [[k, String(v)] as [string, string]])),
+  });
+  if (!out.ok) {
+    const text = await out.text().catch(() => "");
+    throw new ProviderError(`HTTP ${status} ${url}${text ? `: ${text.slice(0, 300)}` : ""}`);
   }
-  return res;
+  return out;
+}
+
+function abortError(): Error {
+  const e = new Error("Aborted");
+  e.name = "AbortError";
+  return e;
+}
+
+/** A clear message when the local server cannot be reached or drops the connection. */
+export function connectionError(url: string, err: unknown): ProviderError {
+  const code = (err as { code?: string; cause?: { code?: string } })?.code ?? (err as { cause?: { code?: string } })?.cause?.code ?? "";
+  const host = (() => {
+    try {
+      return new URL(url).host;
+    } catch {
+      return url;
+    }
+  })();
+  const what =
+    code === "ECONNREFUSED"
+      ? `nothing is running at ${host}`
+      : code === "ECONNRESET" || code === "UND_ERR_SOCKET" || code === "EPIPE"
+        ? `${host} closed the connection (the model server may have crashed or run out of memory)`
+        : `${host}: ${err instanceof Error ? err.message : String(err)}${code ? ` (${code})` : ""}`;
+  const e = new ProviderError(`Connection to the AI server failed: ${what}`);
+  (e as { code?: string }).code = code || "ECONN";
+  return e;
+}
+
+/** Errors worth one retry: dropped or refused connections. */
+export function isConnectionError(err: unknown): boolean {
+  if (!(err instanceof Error) || err.name === "AbortError") return false;
+  const code = (err as { code?: string }).code ?? (err as { cause?: { code?: string } }).cause?.code ?? "";
+  return /^(ECONN|EPIPE|UND_ERR|ETIMEDOUT)/.test(code) || err.message === "fetch failed" || /terminated|socket hang up/i.test(err.message);
 }
 
 export async function fetchJson<T>(url: string, init: RequestInit = {}): Promise<T> {

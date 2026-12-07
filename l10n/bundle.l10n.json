@@ -242,6 +242,7 @@
   "Tasks across several files count as advanced": "Tasks across several files count as advanced",
   "Testing {0} uses paid Claude tokens. Continue?": "Testing {0} uses paid Claude tokens. Continue?",
   "The agent will use Claude. Each step sends the conversation again (cached input is cheaper). Start?": "The agent will use Claude. Each step sends the conversation again (cached input is cheaper). Start?",
+  "The local AI dropped the connection. Trying again...": "The local AI dropped the connection. Trying again...",
   "The local answer looks weak. Send to Claude (uses tokens)?": "The local answer looks weak. Send to Claude (uses tokens)?",
   "The model stopped in the middle of a tool call (output limit). Try a smaller step.": "The model stopped in the middle of a tool call (output limit). Try a smaller step.",
   "Thinking": "Thinking",
@@ -308,6 +309,7 @@
   "{0} will always be used for local tasks.": "{0} will always be used for local tasks.",
   "{0}, but there is no Claude API key, so local AI is used ({1})": "{0}, but there is no Claude API key, so local AI is used ({1})",
   "{0}, but you are not signed in to Claude, so local AI is used ({1})": "{0}, but you are not signed in to Claude, so local AI is used ({1})",
+  "{0}. If the model ran out of memory, lower localAiRouter.agent.localContextTokens (now {1}) or use a smaller model.": "{0}. If the model ran out of memory, lower localAiRouter.agent.localContextTokens (now {1}) or use a smaller model.",
   "{0}: before ↔ after the AI change": "{0}: before ↔ after the AI change",
   "{0}: current ↔ AI suggestion": "{0}: current ↔ AI suggestion",
   "{0}k context": "{0}k context"

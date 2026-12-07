@@ -1,4 +1,4 @@
-# Local AI Router (preview 0.11.0)
+# Local AI Router (preview 0.11.1)
 
 **English** · Tiếng Việt: xem file `README.vi.md`
 
