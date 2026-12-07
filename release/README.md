@@ -10,5 +10,5 @@ Everything for distributing Local AI Router, kept out of the project root.
 | `docs/` | Plan and comparison with other assistants. | yes |
 | `images/` | Screenshots for the README and the Marketplace. | yes |
 
-New version: `npm run package`, then move the vsix here: `mv local-ai-router-*.vsix release/vsix/`.
+New version: `npm run package` writes the vsix straight into `release/vsix/`.
 README.md, CHANGELOG.md, LICENSE and AGENTS.md stay in the project root: VS Code packaging and coding agents read them there.
