@@ -3,7 +3,7 @@ import { compressContext } from "./compress";
 import { AnswerLang, t } from "./i18n";
 import { findSecrets, isIgnored, redactSecrets } from "./privacy";
 import { ClaudeProvider } from "./providers/claude";
-import { ChatMessage, estimateTokens } from "./providers/types";
+import { ChatMessage, estimateTokens, ImageInput } from "./providers/types";
 import {
   LocalCandidate, looksPoor, route, RouterSettings, systemPrompt, TASK_IS_CODE, TASK_KINDS, TaskKind, taskLabel, taskPrompt,
 } from "./router";
@@ -26,6 +26,8 @@ export interface AnswerSink {
   status(text: string): void;
   /** Reasoning text of thinking models, shown folded. */
   thinking?(text: string): void;
+  /** How full the model's context window was for this answer. */
+  contextUsage?(used: number, max: number, model: string): void;
 }
 
 export interface AssistantDeps {
@@ -50,6 +52,8 @@ export interface Job {
   history: ChatMessage[];
   /** Skills (instruction files) added to the system prompt. */
   skills?: Skill[];
+  /** Pasted images, for vision models. */
+  images?: ImageInput[];
 }
 
 /** Picks the skills for a question and removes the /name mentions from it. */
@@ -178,7 +182,7 @@ function messagesOf(job: Job, location: "local" | "online" = "local"): ChatMessa
   const user = job.context ? `${job.question}\n\n${job.context}` : job.question;
   const skills = renderSkills(job.skills ?? [], skillBudget(location));
   const system = skills ? `${job.system}\n\n${skills}` : job.system;
-  return [{ role: "system", content: system }, ...job.history, { role: "user", content: user }];
+  return [{ role: "system", content: system }, ...job.history, { role: "user", content: user, ...(job.images?.length ? { images: job.images } : {}) }];
 }
 
 const isAbort = (err: unknown) => err instanceof Error && (err.name === "AbortError" || err.name === "APIUserAbortError");
@@ -193,6 +197,11 @@ export async function runJob(
   opts: { mode: Mode; files: vscode.Uri[]; multiFile: boolean },
 ): Promise<string> {
   const privateFile = await anyPrivate(opts.files, deps);
+  // Images need a vision model: hide the local models that cannot see them.
+  if (job.images?.length) {
+    const base = deps;
+    deps = { ...base, locals: () => base.locals().filter((c) => c.profile.vision) };
+  }
   const all = messagesOf(job);
   const decision = route(
     {
@@ -255,6 +264,7 @@ async function runLocal(
     const outTok = res.outputTokens ?? estimateTokens(res.text);
     sink.end(t("{0} s · local, no Claude tokens used", secs(started)));
     await deps.usage.recordLocal(inTok, outTok);
+    sink.contextUsage?.(inTok + outTok, local.profile.contextLength ?? 8192, local.profile.modelId);
     return { ok: !looksPoor(res.text), aborted: false, text: res.text };
   } catch (err) {
     if (isAbort(err)) {
@@ -341,6 +351,7 @@ async function runOnline(deps: AssistantDeps, sink: AnswerSink, local: LocalCand
     const outTok = res.outputTokens ?? 0;
     const cached = res.cachedInputTokens ?? 0;
     await deps.usage.recordClaude(inTok, outTok, cached);
+    sink.contextUsage?.(inTok + outTok, 200_000, model);
     const p = prices();
     const cost = ((inTok - cached) * p.inputPerMTok + cached * p.cachedInputPerMTok + outTok * p.outputPerMTok) / 1e6;
     sink.end(t("{0} s · {1} in{2} / {3} out · ~${4}", secs(started), fmtTokens(inTok), cached ? t(" ({0} from cache)", fmtTokens(cached)) : "", fmtTokens(outTok), cost.toFixed(4)));

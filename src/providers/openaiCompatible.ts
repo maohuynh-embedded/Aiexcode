@@ -1,4 +1,4 @@
-import { AgentMessage, newCallId, parseArgs, ToolChatResult, ToolSpec, ToolCall, ChatMessage, ChatOptions, ChatResult, CompleteOptions, fimPrompt, stripThinking, fetchJson, joinUrl, ModelInfo, postRaw, Provider, readLines } from "./types";
+import { ImageInput, AgentMessage, newCallId, parseArgs, ToolChatResult, ToolSpec, ToolCall, ChatMessage, ChatOptions, ChatResult, CompleteOptions, fimPrompt, stripThinking, fetchJson, joinUrl, ModelInfo, postRaw, Provider, readLines } from "./types";
 
 interface ModelsResponse {
   data: { id: string; owned_by?: string }[];
@@ -13,6 +13,12 @@ interface StreamChunk {
  * Local servers that speak the OpenAI-style HTTP API: LM Studio (1234), llama.cpp server (8080),
  * Jan (1337), vLLM, LocalAI... Plain HTTP to a local URL only.
  */
+/** OpenAI-style content: plain text, or text + image parts. */
+function oaContent(text: string, images?: ImageInput[]): unknown {
+  if (!images?.length) return text;
+  return [{ type: "text", text }, ...images.map((i) => ({ type: "image_url", image_url: { url: `data:${i.mime};base64,${i.data}` } }))];
+}
+
 export class OpenAICompatibleProvider implements Provider {
   readonly location = "local" as const;
   readonly kind = "openai" as const;
@@ -44,7 +50,10 @@ export class OpenAICompatibleProvider implements Provider {
       {
         model,
         // Qwen 3 models switch reasoning off with this soft tag.
-        messages: opts.noThinking && /qwen3/i.test(model) ? [{ role: "system", content: "/no_think" }, ...messages] : messages,
+        messages: [
+          ...(opts.noThinking && /qwen3/i.test(model) ? [{ role: "system", content: "/no_think" }] : []),
+          ...messages.map((m) => ({ role: m.role, content: oaContent(m.content, m.images) })),
+        ],
         stream: true,
         stream_options: { include_usage: true },
         ...(opts.maxTokens ? { max_tokens: opts.maxTokens } : {}),
@@ -80,7 +89,7 @@ export class OpenAICompatibleProvider implements Provider {
         };
       }
       if (m.role === "tool") return { role: "tool", tool_call_id: m.toolCallId, content: m.content };
-      return { role: m.role, content: m.content };
+      return { role: m.role, content: oaContent(m.content, "images" in m ? m.images : undefined) };
     });
     const res = await postRaw(
       joinUrl(this.baseUrl, "/v1/chat/completions"),

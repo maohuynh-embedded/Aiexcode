@@ -1,4 +1,4 @@
-# Local AI Router (bản thử nghiệm 0.10.0)
+# Local AI Router (bản thử nghiệm 0.11.0)
 
 **Tiếng Việt** · English: see `README.md`
 
@@ -85,6 +85,16 @@ Agent cần model gọi được tool: model local như qwen3, qwen2.5, llama3.1
 - Rê chuột lên tin nhắn của bạn và bấm **↺** để quay lại: cả code và hội thoại, chỉ code, hoặc chỉ hội thoại. Tin nhắn được đưa lại vào ô nhập để bạn sửa. (Lệnh agent đã chạy thì không hoàn tác được.)
 - **📋 Lập kế hoạch** (mức quyền thứ tư, Shift+Tab): AI chỉ đọc project và viết kế hoạch có đánh số. Nút bên dưới kế hoạch sẽ thực hiện nó ở chế độ Duyệt từng bước hoặc Tự làm.
 - Agent tự lập **danh sách việc** cho các việc nhiều bước, và model biết suy nghĩ hiện phần suy nghĩ trong khối **💭 Đang suy nghĩ** thu gọn.
+
+## Nhắc file, ảnh và lệnh
+
+- **Nhắc file bằng @:** gõ `@` để chọn file hoặc thư mục (`@src/` thêm danh sách file của thư mục). File được nhắc sẽ gửi kèm tin nhắn; file trong `.aiignore` chỉ gửi cho AI local. Kéo file từ Explorer vào ô nhập khi giữ **Shift** để thêm dạng `@đường/dẫn`. Bấm vào file được nhắc trong tin nhắn đã gửi để mở.
+- **Ảnh:** dán (Cmd/Ctrl+V) hoặc kéo thả ảnh chụp màn hình vào ô nhập (tối đa 5 ảnh, mỗi ảnh 5 MB). Ảnh chỉ gửi cho model đọc được ảnh (model local có vision, hoặc Claude).
+- **Đồng hồ context:** `◔ 42%` cạnh nút quyền cho biết context của model đã đầy bao nhiêu ở câu trả lời gần nhất.
+- **Tự tóm gọn:** khi lịch sử vượt `localAiRouter.chat.autoCompactTokens` (6000), các lượt cũ được AI local tóm tắt. `/compact [điều cần giữ]` để tóm gọn ngay.
+- **Lệnh** (gõ `/` ở đầu): `/init` viết AGENTS.md cho dự án, `/review` review thay đổi git chưa commit, `/compact`, `/clear`, `/model` (chọn hoặc cài model), `/help`.
+- **Lệnh riêng:** file Markdown trong `.ai-commands/` (dự án) hoặc `~/.ai-router/commands/` thành lệnh `/tên-file`. Front matter tùy chọn: `description:` và `permission: ask|plan|manual|auto`. `$ARGUMENTS` được thay bằng nội dung gõ sau lệnh.
+- **↑ / ↓** khi ô nhập trống để gọi lại tin nhắn trước.
 
 ## Chat của VS Code (chọn model và @router)
 

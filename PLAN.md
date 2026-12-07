@@ -63,3 +63,10 @@ Mục tiêu: kết nối các AI đang dùng (local: Qwen 3.5, Gemma qua Ollama/
 ## v0.10.0 (nhóm 1 và 2)
 - Checkpoint theo lượt: thẻ file đã thay đổi (+/−), Xem lại (diff, hoàn tác từng đoạn), Hoàn tác file / cả lượt, ↺ quay lại code và/hoặc hội thoại.
 - Plan mode, danh sách việc (todo_write), khối Thinking (Ollama, LM Studio/llama.cpp, Claude summarized thinking).
+
+## v0.11.0 (nhóm 3)
+- @file / @folder trong chat (gợi ý khi gõ @, kéo thả từ Explorer với Shift), file .aiignore chỉ gửi AI local.
+- Dán / kéo thả ảnh, chỉ gửi cho model có vision (Ollama, LM Studio/llama.cpp, Claude).
+- Đồng hồ % context, tự tóm gọn lịch sử dài (chat.autoCompactTokens) và /compact.
+- Lệnh /: /init (viết AGENTS.md), /review (git diff), /compact, /clear, /model, /help, lệnh riêng trong .ai-commands/ và ~/.ai-router/commands/.
+- ↑ / ↓ gọi lại tin nhắn trước.

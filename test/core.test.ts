@@ -591,3 +591,47 @@ test("agent: plan mode tools and todo list", () => {
   ]);
   assert.equal(checkArgs("todo_write", { todos: "x" }), 'Argument "todos" of todo_write must be an array');
 });
+
+import { extractMentions, foldersOf, rankPaths } from "../src/mentionsCore";
+
+test("mentions: @paths, ranking and folders", () => {
+  assert.deepEqual(extractMentions("xem @src/a.ts và @test/, mail a@b.com @src/a.ts."), ["src/a.ts", "test/"]);
+  const paths = ["src/", "src/chatView.ts", "src/webview/chat.ts", "media/chat.css", "README.md"];
+  assert.deepEqual(rankPaths(paths, "chat").slice(0, 3), ["media/chat.css", "src/chatView.ts", "src/webview/chat.ts"]);
+  assert.equal(rankPaths(paths, "chv")[0], "src/chatView.ts");
+  assert.deepEqual(foldersOf(["src/a.ts", "src/p/b.ts"]), ["src/", "src/p/"]);
+});
+
+import { fillPrompt, parseCommandFile, parseSlash } from "../src/slashCore";
+
+test("slash commands: parse, custom files, prompt filling", () => {
+  assert.deepEqual(parseSlash("/review src/a.ts"), { name: "review", args: "src/a.ts" });
+  assert.deepEqual(parseSlash("  /Init"), { name: "init", args: "" });
+  assert.equal(parseSlash("not /a command"), undefined);
+  const c = parseCommandFile("Fix-Lint", "---\ndescription: Fix lint errors\npermission: auto\n---\nRun npm run lint and fix $ARGUMENTS");
+  assert.equal(c?.name, "fix-lint");
+  assert.equal(c?.permission, "auto");
+  assert.equal(fillPrompt(c!.prompt!, "src/"), "Run npm run lint and fix src/");
+  assert.equal(fillPrompt("Explain", "this"), "Explain\n\nthis");
+  assert.equal(parseCommandFile("x", "---\na: b\n---\n"), undefined);
+});
+
+import { compacted, fallbackSummary, shouldCompact, stripThink, transcript } from "../src/compactCore";
+
+test("compact: transcript, fallback summary, new history", () => {
+  const h = [
+    { role: "user" as const, content: "Fix the login bug in auth.ts" },
+    { role: "assistant" as const, content: "x".repeat(2000) },
+  ];
+  const tr = transcript(h);
+  assert.ok(tr.startsWith("User: Fix the login bug"));
+  assert.ok(tr.includes("[...]") && tr.length < 1700);
+  assert.match(fallbackSummary(h), /^- User asked: Fix the login bug/);
+  assert.equal(stripThink("<think>hmm</think>\n- goal: fix login"), "- goal: fix login");
+  const n = compacted("- goal", h.slice(1));
+  assert.equal(n.length, 3);
+  assert.match(n[0].content, /Summary of our earlier conversation/);
+  assert.equal(shouldCompact(7000, 6000, 6), true);
+  assert.equal(shouldCompact(7000, 6000, 2), false);
+  assert.equal(shouldCompact(7000, 0, 6), false);
+});

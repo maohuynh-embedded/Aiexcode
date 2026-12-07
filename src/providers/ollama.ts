@@ -67,7 +67,7 @@ export class OllamaProvider implements Provider {
       joinUrl(this.baseUrl, "/api/chat"),
       {
         model,
-        messages,
+        messages: messages.map((m) => (m.images?.length ? { role: m.role, content: m.content, images: m.images.map((i) => i.data) } : m)),
         stream: true,
         // Without this, thinking models spend the whole token limit reasoning and return no text.
         ...(opts.noThinking ? { think: false } : {}),
@@ -101,7 +101,7 @@ export class OllamaProvider implements Provider {
         };
       }
       if (m.role === "tool") return { role: "tool", content: m.content, tool_name: m.name };
-      return { role: m.role, content: m.content };
+      return { role: m.role, content: m.content, ...("images" in m && m.images?.length ? { images: m.images.map((i) => i.data) } : {}) };
     });
     const res = await postRaw(
       joinUrl(this.baseUrl, "/api/chat"),

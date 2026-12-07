@@ -2,7 +2,7 @@
   "name": "local-ai-router",
   "displayName": "%displayName%",
   "description": "%description%",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "publisher": "maohuynh",
   "license": "MIT",
   "engines": {
@@ -539,6 +539,12 @@
           "default": 6000,
           "minimum": 0,
           "description": "%config.skills.maxTokensOnline%"
+        },
+        "localAiRouter.chat.autoCompactTokens": {
+          "type": "number",
+          "default": 6000,
+          "minimum": 0,
+          "description": "%config.chat.autoCompactTokens%"
         },
         "localAiRouter.agent.maxSteps": {
           "type": "number",

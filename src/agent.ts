@@ -34,9 +34,12 @@ export interface AgentRequest {
   history: ChatMessage[];
   skills: Skill[];
   mode: "auto" | "local" | "online";
+  images?: import("./providers/types").ImageInput[];
   permission: Exclude<Permission, "ask">;
   /** Tools the user allowed with "Always" in this chat. */
   always: Set<string>;
+  /** A mentioned file is private (.aiignore): only a local model may see it. */
+  privateFiles?: boolean;
 }
 
 function cfg() {
@@ -103,8 +106,8 @@ export async function runAgent(deps: AssistantDeps, sink: AnswerSink, ui: AgentU
   }
 
   // 1. Pick the model.
-  const local = req.mode === "online" ? undefined : pickAgentLocal(deps.locals());
-  const claudeOk = req.mode !== "local" && (await deps.claude.hasKey());
+  const local = req.mode === "online" && !req.privateFiles ? undefined : pickAgentLocal(deps.locals().filter((c) => !req.images?.length || c.profile.vision));
+  const claudeOk = req.mode !== "local" && !req.privateFiles && (await deps.claude.hasKey());
   let provider: Provider;
   let model: string;
   let reason: string;
@@ -120,7 +123,9 @@ export async function runAgent(deps: AssistantDeps, sink: AnswerSink, ui: AgentU
     reason = req.mode === "online" ? t("You chose Claude") : t("No local model that can use tools, so Claude is used");
   } else {
     sink.fail(
-      req.mode === "local"
+      req.privateFiles
+        ? t("A mentioned file is private (.aiignore), so only a local AI may read it, and no local model that can use tools is running.")
+        : req.mode === "local"
         ? t("No local model that can use tools. Pull one, e.g. qwen3 or llama3.1, or switch to Claude.")
         : t("No model that can use tools: run a local one (qwen3, llama3.1...) or sign in to Claude."),
     );
@@ -147,7 +152,11 @@ export async function runAgent(deps: AssistantDeps, sink: AnswerSink, ui: AgentU
   const tools = toolsFor(req.permission);
   let user = req.context ? `${req.question}\n\n${req.context}` : req.question;
   if (online && findSecrets(user).length) user = redactSecrets(user);
-  let messages: AgentMessage[] = [{ role: "system", content: system }, ...req.history, { role: "user", content: user }];
+  let messages: AgentMessage[] = [
+    { role: "system", content: system },
+    ...req.history,
+    { role: "user", content: user, ...(req.images?.length ? { images: req.images } : {}) },
+  ];
 
   const signal = sink.begin({ location: online ? "online" : "local", model, reason, skills: req.skills.map((s) => s.name) });
   const ctxTokens = online ? 180_000 : Math.min(local?.profile.contextLength ?? 16384, cfg().get<number>("agent.localContextTokens", 32768));
@@ -284,6 +293,7 @@ export async function runAgent(deps: AssistantDeps, sink: AnswerSink, ui: AgentU
         contextTokens: ctxTokens,
       });
       totalIn += res.inputTokens ?? 0;
+      sink.contextUsage?.((res.inputTokens ?? 0) + (res.outputTokens ?? 0), ctxTokens, model);
       totalOut += res.outputTokens ?? 0;
       if (online) await deps.usage.recordClaude(res.inputTokens ?? 0, res.outputTokens ?? 0, res.cachedInputTokens ?? 0);
       else await deps.usage.recordLocal(res.inputTokens ?? 0, res.outputTokens ?? 0);

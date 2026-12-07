@@ -1,8 +1,16 @@
 export type Location = "local" | "online";
 
+/** A pasted or dropped image (base64 without the data: prefix). */
+export interface ImageInput {
+  mime: string;
+  data: string;
+}
+
 export interface ChatMessage {
   role: "system" | "user" | "assistant";
   content: string;
+  /** Images for vision models (user messages only). */
+  images?: ImageInput[];
 }
 
 export interface ModelInfo {
@@ -83,7 +91,7 @@ export interface ToolCall {
 
 /** Conversation of an agent run. `raw` keeps the provider's own assistant content so it can be sent back unchanged. */
 export type AgentMessage =
-  | { role: "system" | "user"; content: string }
+  | { role: "system" | "user"; content: string; images?: ImageInput[] }
   | { role: "assistant"; content: string; toolCalls?: ToolCall[]; raw?: unknown }
   | { role: "tool"; toolCallId: string; name: string; content: string; isError?: boolean };
 
