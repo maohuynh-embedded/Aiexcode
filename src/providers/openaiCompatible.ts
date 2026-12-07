@@ -103,9 +103,14 @@ export class OpenAICompatibleProvider implements Provider {
       const data = line.slice(5).trim();
       if (data === "[DONE]") break;
       const chunk = JSON.parse(data) as StreamChunk & {
-        choices?: { delta?: { tool_calls?: { index?: number; id?: string; function?: { name?: string; arguments?: string } }[] }; finish_reason?: string | null }[];
+        choices?: {
+          delta?: { reasoning_content?: string; reasoning?: string; tool_calls?: { index?: number; id?: string; function?: { name?: string; arguments?: string } }[] };
+          finish_reason?: string | null;
+        }[];
       };
       const choice = chunk.choices?.[0];
+      const reasoning = choice?.delta?.reasoning_content ?? choice?.delta?.reasoning;
+      if (reasoning) opts.onThinking?.(reasoning);
       const piece = choice?.delta?.content ?? "";
       if (piece) {
         text += piece;

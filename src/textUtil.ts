@@ -79,3 +79,41 @@ export function sameLanguage(blockLang: string, languageId: string): boolean {
   const b = norm(languageId);
   return a === b || a.replace(/react$/, "") === b.replace(/react$/, "");
 }
+
+/** Lines added and removed between two texts (LCS on lines; approximate for very large changes). */
+export function diffCounts(before: string, after: string): { added: number; removed: number } {
+  const a = before ? before.split("\n") : [];
+  const b = after ? after.split("\n") : [];
+  let s = 0;
+  while (s < a.length && s < b.length && a[s] === b[s]) s++;
+  let ea = a.length;
+  let eb = b.length;
+  while (ea > s && eb > s && a[ea - 1] === b[eb - 1]) {
+    ea--;
+    eb--;
+  }
+  const x = a.slice(s, ea);
+  const y = b.slice(s, eb);
+  if (!x.length || !y.length) return { added: y.length, removed: x.length };
+  if (x.length * y.length > 4_000_000) {
+    const count = new Map<string, number>();
+    for (const l of x) count.set(l, (count.get(l) ?? 0) + 1);
+    let common = 0;
+    for (const l of y) {
+      const c = count.get(l) ?? 0;
+      if (c > 0) {
+        common++;
+        count.set(l, c - 1);
+      }
+    }
+    return { added: y.length - common, removed: x.length - common };
+  }
+  let prev = new Uint32Array(y.length + 1);
+  let cur = new Uint32Array(y.length + 1);
+  for (let i = 1; i <= x.length; i++) {
+    for (let j = 1; j <= y.length; j++) cur[j] = x[i - 1] === y[j - 1] ? prev[j - 1] + 1 : Math.max(prev[j], cur[j - 1]);
+    [prev, cur] = [cur, prev];
+  }
+  const lcs = prev[y.length];
+  return { added: y.length - lcs, removed: x.length - lcs };
+}

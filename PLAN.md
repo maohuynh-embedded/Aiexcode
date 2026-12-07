@@ -59,3 +59,7 @@ Mục tiêu: kết nối các AI đang dùng (local: Qwen 3.5, Gemma qua Ollama/
 - Chế độ agent giống Claude Code: Chỉ hỏi / Duyệt từng bước / Tự làm (Shift+Tab). Tool: list_dir, read_file, search_text, write_file, edit_file, make_dir, run_command.
 - Gọi tool cho Ollama, LM Studio/llama.cpp (OpenAI-compatible) và Claude (adaptive thinking, eager input streaming).
 - Sửa lỗi Apply ghi đè nhầm: khối shell có nút Chạy, khối có tên file thì tạo đúng file, khác ngôn ngữ thì từ chối.
+
+## v0.10.0 (nhóm 1 và 2)
+- Checkpoint theo lượt: thẻ file đã thay đổi (+/−), Xem lại (diff, hoàn tác từng đoạn), Hoàn tác file / cả lượt, ↺ quay lại code và/hoặc hội thoại.
+- Plan mode, danh sách việc (todo_write), khối Thinking (Ollama, LM Studio/llama.cpp, Claude summarized thinking).

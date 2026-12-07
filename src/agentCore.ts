@@ -1,10 +1,13 @@
 // Agent mode: pure rules (no vscode import) so they can be tested.
 import type { AgentMessage, ToolSpec } from "./providers/types";
 
-/** Ask: only answers. Manual: asks before every change or command. Auto: acts, but still asks for risky commands. */
-export type Permission = "ask" | "manual" | "auto";
+/**
+ * Ask: only answers. Plan: reads the project and writes a plan, changes nothing.
+ * Manual: asks before every change or command. Auto: acts, but still asks for risky commands.
+ */
+export type Permission = "ask" | "plan" | "manual" | "auto";
 
-export const READ_TOOLS = new Set(["list_dir", "read_file", "search_text"]);
+export const READ_TOOLS = new Set(["list_dir", "read_file", "search_text", "todo_write"]);
 export const WRITE_TOOLS = new Set(["write_file", "edit_file", "make_dir"]);
 
 export const TOOLS: ToolSpec[] = [
@@ -55,11 +58,51 @@ export const TOOLS: ToolSpec[] = [
     parameters: { type: "object", properties: { path: { type: "string" } }, required: ["path"] },
   },
   {
+    name: "todo_write",
+    description:
+      "Keep a short task list for multi-step work, shown to the user. Send the whole list each time; mark one item in_progress while you work on it and done when finished.",
+    parameters: {
+      type: "object",
+      properties: {
+        todos: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: { content: { type: "string" }, status: { type: "string", enum: ["pending", "in_progress", "done"] } },
+            required: ["content", "status"],
+          },
+        },
+      },
+      required: ["todos"],
+    },
+  },
+  {
     name: "run_command",
     description: "Run a non-interactive shell command in the project root (build, test, git status, mkdir...). Returns exit code and output.",
     parameters: { type: "object", properties: { command: { type: "string" } }, required: ["command"] },
   },
 ];
+
+/** Tools offered in each permission: Plan mode only gets the read-only ones. */
+export function toolsFor(perm: Permission): ToolSpec[] {
+  return perm === "plan" ? TOOLS.filter((t) => READ_TOOLS.has(t.name)) : TOOLS;
+}
+
+export interface Todo {
+  content: string;
+  status: "pending" | "in_progress" | "done";
+}
+
+export function parseTodos(v: unknown): Todo[] {
+  if (!Array.isArray(v)) return [];
+  return v
+    .filter((x) => x && typeof x === "object" && typeof (x as Todo).content === "string")
+    .slice(0, 30)
+    .map((x) => {
+      const st = String((x as Todo).status);
+      return { content: (x as Todo).content.slice(0, 200), status: st === "done" || st === "completed" ? "done" : st === "in_progress" ? "in_progress" : "pending" };
+    });
+}
 
 /** Commands that always need the user's yes, even in Auto. */
 const RISKY = [
@@ -96,6 +139,7 @@ export function checkArgs(tool: string, args: Record<string, unknown>): string {
     if (args[k] === undefined || args[k] === null) return `Missing argument "${k}" for ${tool}`;
     const type = (spec.parameters.properties[k] as { type?: string }).type;
     if (type === "string" && typeof args[k] !== "string") return `Argument "${k}" of ${tool} must be a string`;
+    if (type === "array" && !Array.isArray(args[k])) return `Argument "${k}" of ${tool} must be an array`;
   }
   return "";
 }
@@ -151,6 +195,8 @@ export function describeCall(tool: string, args: Record<string, unknown>): strin
       return `${p} (${String(args.content ?? "").split("\n").length} lines)`;
     case "run_command":
       return String(args.command ?? "");
+    case "todo_write":
+      return `${parseTodos(args.todos).filter((x) => x.status === "done").length}/${parseTodos(args.todos).length}`;
     default:
       return p;
   }

@@ -124,7 +124,7 @@ export class ClaudeProvider implements Provider {
         max_tokens: opts.maxTokens ?? 32000,
         ...(system ? { system } : {}),
         messages: turns,
-        thinking: { type: "adaptive" },
+        thinking: { type: "adaptive", display: "summarized" },
         tools: tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.parameters, eager_input_streaming: true })),
         cache_control: { type: "ephemeral" },
         betas: ["server-side-fallback-2026-07-01"],
@@ -133,6 +133,7 @@ export class ClaudeProvider implements Provider {
       { signal: opts.signal },
     );
     if (opts.onToken) stream.on("text", (s) => opts.onToken!(s));
+    if (opts.onThinking) stream.on("thinking", (d) => opts.onThinking!(d));
     const response = await stream.finalMessage();
 
     const text = response.content.map((b) => (b.type === "text" ? b.text : "")).join("");

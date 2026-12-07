@@ -81,5 +81,6 @@
   "config.agent.localModel": "Local model for agent mode (must support tools). Empty: the biggest tool-capable model.",
   "config.agent.localContextTokens": "Context window asked from the local server in agent mode (Ollama num_ctx). Bigger needs more memory.",
   "config.agent.commandTimeoutSec": "Seconds before a command run by the agent is stopped.",
-  "config.agent.openDiffOnApproval": "In Manual mode, open the diff of a file change as soon as the agent asks."
+  "config.agent.openDiffOnApproval": "In Manual mode, open the diff of a file change as soon as the agent asks.",
+  "config.agent.showThinking": "Let local thinking models (qwen3...) think in agent mode and show it folded. Off is faster."
 }

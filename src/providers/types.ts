@@ -21,6 +21,10 @@ export interface ChatOptions {
   onToken?: (text: string) => void;
   /** Ask reasoning models (Qwen 3.x, DeepSeek R1...) to answer directly. Used for short, fast requests. */
   noThinking?: boolean;
+  /** Reasoning of thinking models, streamed separately from the answer. */
+  onThinking?: (text: string) => void;
+  /** Ask a thinking model to think (Ollama `think`); undefined leaves the server default. */
+  think?: boolean;
   /** Context window to ask a local server for (Ollama num_ctx), agent mode only. */
   contextTokens?: number;
 }

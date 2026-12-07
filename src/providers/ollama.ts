@@ -6,7 +6,7 @@ interface TagsResponse {
 }
 
 interface ChatChunk {
-  message?: { content: string };
+  message?: { content: string; thinking?: string };
   done?: boolean;
   prompt_eval_count?: number;
   eval_count?: number;
@@ -80,6 +80,7 @@ export class OllamaProvider implements Provider {
     for await (const line of readLines(res)) {
       const chunk = JSON.parse(line) as ChatChunk;
       if (chunk.error) throw new Error(chunk.error);
+      if (chunk.message?.thinking) opts.onThinking?.(chunk.message.thinking);
       const piece = chunk.message?.content ?? "";
       if (piece) {
         text += piece;
@@ -109,7 +110,7 @@ export class OllamaProvider implements Provider {
         messages: wire,
         tools: tools.map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.parameters } })),
         stream: true,
-        ...(opts.noThinking ? { think: false } : {}),
+        ...(opts.think !== undefined ? { think: opts.think } : opts.noThinking ? { think: false } : {}),
         options: { num_ctx: opts.contextTokens ?? 16384, ...(opts.maxTokens ? { num_predict: opts.maxTokens } : {}) },
       },
       opts.signal,
@@ -120,6 +121,7 @@ export class OllamaProvider implements Provider {
     for await (const line of readLines(res)) {
       const chunk = JSON.parse(line) as ChatChunk & { message?: { tool_calls?: { function?: { name?: string; arguments?: unknown } }[] } };
       if (chunk.error) throw new Error(chunk.error);
+      if (chunk.message?.thinking) opts.onThinking?.(chunk.message.thinking);
       const piece = chunk.message?.content ?? "";
       if (piece) {
         text += piece;

@@ -81,5 +81,6 @@
   "config.agent.localModel": "Model local dùng cho agent (phải gọi được tool). Để trống: model lớn nhất gọi được tool.",
   "config.agent.localContextTokens": "Cửa sổ ngữ cảnh xin server local ở chế độ agent (num_ctx của Ollama). Càng lớn càng tốn RAM.",
   "config.agent.commandTimeoutSec": "Số giây trước khi lệnh agent chạy bị dừng.",
-  "config.agent.openDiffOnApproval": "Ở chế độ Manual, mở diff thay đổi file ngay khi agent hỏi."
+  "config.agent.openDiffOnApproval": "Ở chế độ Manual, mở diff thay đổi file ngay khi agent hỏi.",
+  "config.agent.showThinking": "Cho model local biết suy nghĩ (qwen3...) suy nghĩ ở chế độ agent và hiện phần suy nghĩ thu gọn. Tắt thì nhanh hơn."
 }

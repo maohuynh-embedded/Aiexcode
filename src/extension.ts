@@ -11,6 +11,7 @@ import { buildProviders, discover, EndpointConfig, ProviderEntry } from "./regis
 import { LocalCandidate } from "./router";
 import { Node, ProvidersView } from "./providersView";
 import { SkillLibrary } from "./skills";
+import { CheckpointStore } from "./checkpoints";
 import { registerRouterParticipant, RouterModelProvider, VENDOR } from "./vscodeChat";
 import { fmtTokens, UsageTracker } from "./usage";
 import { LocalInlineProvider, pickInlineModel } from "./inline";
@@ -24,6 +25,7 @@ export function activate(context: vscode.ExtensionContext): void {
   const log = vscode.window.createOutputChannel("AI Router");
   const chatView = new ChatView(context);
   registerProposalProvider(context);
+  CheckpointStore.register(context);
   const status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 100);
   status.command = "localAiRouter.showUsage";
   status.show();

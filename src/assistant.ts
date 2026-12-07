@@ -24,6 +24,8 @@ export interface AnswerSink {
   fail(message: string): void;
   /** Short status line inside the conversation (e.g. "filtering context..."). */
   status(text: string): void;
+  /** Reasoning text of thinking models, shown folded. */
+  thinking?(text: string): void;
 }
 
 export interface AssistantDeps {
@@ -244,7 +246,11 @@ async function runLocal(
   const messages = messagesOf(job, "local");
   const started = Date.now();
   try {
-    const res = await local.provider.chat(local.profile.modelId, messages, { signal, onToken: (s) => sink.append(s) });
+    const res = await local.provider.chat(local.profile.modelId, messages, {
+      signal,
+      onToken: (s) => sink.append(s),
+      onThinking: sink.thinking ? (s) => sink.thinking!(s) : undefined,
+    });
     const inTok = res.inputTokens ?? estimateTokens(messages.map((m) => m.content).join(""));
     const outTok = res.outputTokens ?? estimateTokens(res.text);
     sink.end(t("{0} s · local, no Claude tokens used", secs(started)));

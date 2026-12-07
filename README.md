@@ -1,4 +1,4 @@
-# Local AI Router (preview 0.9.0)
+# Local AI Router (preview 0.10.0)
 
 **English** · Tiếng Việt: xem file `README.vi.md`
 
@@ -79,6 +79,13 @@ The agent needs a model that can call tools: a local one such as qwen3, qwen2.5,
 
 **Apply buttons:** shell blocks now get **▶ Run** (runs in the AI Router terminal after asking); blocks with a file name above them (or in their first-line comment) get **✓ Apply → file** that creates or updates that file after a diff; folder trees only get Copy. Apply on the attached file refuses a block of another language.
 
+## Reviewing and undoing AI changes
+
+- After a turn that changed files, a **files changed** card lists each file with `+added −removed`. **Review** opens *before ↔ after* in the diff editor, where each block can be reverted with its gutter arrow. **Undo** puts one file back; **Undo all** the whole turn.
+- Hover your message and click **↺** to rewind: code and conversation, code only, or conversation only. Your message comes back in the input so you can change it. (Commands the agent ran cannot be undone.)
+- **📋 Plan** (a fourth permission, Shift+Tab): the AI only reads the project and writes a numbered plan. Buttons under the plan carry it out with Manual or Auto-run.
+- The agent keeps a **task list** for multi-step work, and thinking models show their reasoning in a folded **💭 Thinking** block.
+
 ## VS Code Chat (model picker and @router)
 
 AI Router also works inside VS Code's own Chat view (needs VS Code 1.104 or later):
@@ -142,7 +149,7 @@ UI strings live in `package.nls.json` / `package.nls.vi.json` (commands, setting
 ## Build and test
 ```
 npm install
-npm test          # 39 tests with simulated Ollama, LM Studio, Claude servers
+npm test          # 41 tests with simulated Ollama, LM Studio, Claude servers
 npm run package   # builds the .vsix
 ```
 Try it: open the folder in VS Code, run `npm run build`, press F5, pick "VS Code Extension Development".

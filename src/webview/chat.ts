@@ -5,8 +5,8 @@ declare function acquireVsCodeApi(): { postMessage(m: unknown): void; getState()
 const vscode = acquireVsCodeApi();
 
 type Mode = "auto" | "local" | "online";
-type Permission = "ask" | "manual" | "auto";
-const PERMS: Permission[] = ["ask", "manual", "auto"];
+type Permission = "ask" | "plan" | "manual" | "auto";
+const PERMS: Permission[] = ["ask", "plan", "manual", "auto"];
 let permission: Permission = "ask";
 let S: Record<string, string> = {};
 let mode: Mode = "auto";
@@ -154,16 +154,99 @@ function scroll() {
 
 const permBtn = document.getElementById("perm") as HTMLButtonElement;
 function renderPerm() {
-  const icon = { ask: "💬", manual: "✋", auto: "⚡" }[permission];
+  const icon = { ask: "💬", plan: "📋", manual: "✋", auto: "⚡" }[permission];
   const key = "perm" + permission[0].toUpperCase() + permission.slice(1);
   permBtn.textContent = `${icon} ${S[key]}`;
   permBtn.title = S[key + "Title"];
   permBtn.className = "perm " + permission;
 }
 function cyclePerm() {
-  permission = PERMS[(PERMS.indexOf(permission) + 1) % PERMS.length];
+  setPerm(PERMS[(PERMS.indexOf(permission) + 1) % PERMS.length]);
+}
+function setPerm(p: Permission) {
+  permission = p;
   renderPerm();
   vscode.postMessage({ type: "setPermission", permission });
+}
+
+/** Folded "Thinking" block of the current answer part. */
+function thinkBlock(create: boolean): HTMLElement | undefined {
+  if (!answerEl) return undefined;
+  let el = answerEl.querySelector<HTMLElement>(":scope > details.think");
+  if (!el && create) {
+    el = document.createElement("details");
+    el.className = "think";
+    el.innerHTML = `<summary>💭 ${esc(S.thinkingLabel ?? "Thinking")}</summary><pre></pre>`;
+    answerEl.insertBefore(el, answerBody ?? null);
+  }
+  return el ?? undefined;
+}
+function addThinking(text: string) {
+  const el = thinkBlock(true);
+  if (!el) return;
+  const pre = el.querySelector("pre")!;
+  pre.textContent = (pre.textContent ?? "") + text;
+  if ((el as HTMLDetailsElement).open) pre.scrollTop = pre.scrollHeight;
+}
+
+/** Inserts a card into the conversation, splitting the streamed answer around it. */
+function insertCard(card: HTMLElement) {
+  pending(false);
+  const streaming = Boolean(answerEl);
+  splitAnswer();
+  log.appendChild(card);
+  if (streaming) continueAnswer();
+}
+
+function renderTodo(items: { content: string; status: string }[]): HTMLElement {
+  const el = document.createElement("div");
+  el.className = "todo";
+  const done = items.filter((x) => x.status === "done").length;
+  el.innerHTML = `<div class="ttitle">☑ ${esc(S.todoTitle)} <span class="tcount">${done}/${items.length}</span></div>` +
+    items.map((x) => `<div class="titem ${x.status}"><span class="tbox">${x.status === "done" ? "✔" : x.status === "in_progress" ? "◐" : "○"}</span>${esc(x.content)}</div>`).join("");
+  return el;
+}
+function lastUserEl(): Element | null {
+  const users = log.querySelectorAll(".msg.user");
+  return users.length ? users[users.length - 1] : null;
+}
+function showTodo(items: { content: string; status: string }[]) {
+  const card = renderTodo(items);
+  const u = lastUserEl();
+  let existing: Element | null = null;
+  for (let n = u?.nextElementSibling ?? log.firstElementChild; n; n = n.nextElementSibling) if (n.classList.contains("todo")) existing = n;
+  if (existing) existing.replaceWith(card);
+  else insertCard(card);
+  scroll();
+}
+
+function renderChanges(turn: string, files: { path: string; uri: string; status: string; added: number; removed: number }[]): HTMLElement {
+  const el = document.createElement("div");
+  el.className = "changes";
+  el.dataset.turn = turn;
+  const add = files.reduce((n, f) => n + f.added, 0);
+  const rem = files.reduce((n, f) => n + f.removed, 0);
+  el.innerHTML = `<div class="chead"><span>📝 ${esc(S.changesTitle.replace("{0}", String(files.length)))} <span class="plus">+${add}</span> <span class="minus">−${rem}</span></span>
+<button data-undoturn="${esc(turn)}">${esc(S.undoAll)}</button></div>` +
+    files
+      .map(
+        (f) => `<div class="cfile"><span class="cpath" title="${esc(f.path)}">${esc(f.path)}${f.status === "new" ? ` <i>(${esc(S.fileNew)})</i>` : f.status === "deleted" ? ` <i>(${esc(S.fileDeleted)})</i>` : ""}</span>
+<span class="plus">+${f.added}</span><span class="minus">−${f.removed}</span>
+<button data-review="${esc(f.uri)}" data-turn="${esc(turn)}">${esc(S.review)}</button><button data-undofile="${esc(f.uri)}" data-turn="${esc(turn)}">${esc(S.undo)}</button></div>`,
+      )
+      .join("");
+  return el;
+}
+function showChanges(turn: string, files: any[]) {
+  const existing = log.querySelector(`.changes[data-turn="${CSS.escape(turn)}"]`);
+  if (!files.length) {
+    existing?.remove();
+    return;
+  }
+  const card = renderChanges(turn, files);
+  if (existing) existing.replaceWith(card);
+  else log.appendChild(card);
+  scroll();
 }
 
 /** Ends the streamed text before a tool card; the next text goes into a new block below it. */
@@ -238,11 +321,14 @@ function send() {
   vscode.postMessage({ type: "send", text, mode, permission, includeContext: inc.checked && !!ctxLabel.dataset.has });
 }
 
-function addUser(text: string, context?: string) {
+function addUser(text: string, context?: string, turn?: string) {
   log.querySelector(".welcome")?.remove();
   const el = document.createElement("div");
   el.className = "msg user";
-  el.innerHTML = `${context ? `<div class="ref">📎 ${esc(context)}</div>` : ""}<div class="body">${esc(text).replace(/\n/g, "<br>")}</div>`;
+  if (turn) el.dataset.turn = turn;
+  el.innerHTML = `${context ? `<div class="ref">📎 ${esc(context)}</div>` : ""}<div class="ubox">${
+    turn ? `<button class="rewind" data-rewind="${esc(turn)}" title="${esc(S.rewind)}">↺</button>` : ""
+  }<div class="body">${esc(text).replace(/\n/g, "<br>")}</div></div>`;
   log.appendChild(el);
   pending(true);
   scroll();
@@ -277,10 +363,11 @@ function restore(items: any[]) {
   currentCanApply = false;
   for (const it of items) {
     if (it.kind === "user") {
-      addUser(it.text, it.context);
+      addUser(it.text, it.context, it.turn);
       pending(false);
     } else if (it.kind === "ai") {
       begin({ ...it, id: -1, canApply: false });
+      if (it.thinking) addThinking(it.thinking);
       answerText = it.text ?? "";
       paint();
       answerEl?.querySelector(".cursor")?.remove();
@@ -288,6 +375,10 @@ function restore(items: any[]) {
       answerEl = answerBody = undefined;
     } else if (it.kind === "tool") {
       log.appendChild(toolCard(it));
+    } else if (it.kind === "todo") {
+      log.appendChild(renderTodo(it.items));
+    } else if (it.kind === "changes") {
+      if (it.files?.length) log.appendChild(renderChanges(it.turn, it.files));
     } else if (it.kind === "error") {
       const el = document.createElement("div");
       el.className = "msg error";
@@ -320,7 +411,14 @@ function paint() {
   if (!answerBody) return;
   const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
   codes.length = codeBase;
-  answerBody.innerHTML = md(answerText) + '<span class="cursor"></span>';
+  let shown = answerText;
+  const th = /^\s*<think>([\s\S]*?)(<\/think>|$)/.exec(shown);
+  if (th) {
+    const el = thinkBlock(true);
+    if (el) el.querySelector("pre")!.textContent = th[1].trim();
+    shown = shown.slice(th[0].length);
+  }
+  answerBody.innerHTML = md(shown) + '<span class="cursor"></span>';
   if (atBottom) scroll();
 }
 
@@ -349,10 +447,31 @@ window.addEventListener("message", (e) => {
       setTitle(m.title);
       break;
     case "tool": {
+      insertCard(toolCard(m));
+      scroll();
+      break;
+    }
+    case "thinking":
       pending(false);
-      splitAnswer();
-      log.appendChild(toolCard(m));
-      continueAnswer();
+      if (!answerEl) continueAnswer();
+      addThinking(m.text);
+      break;
+    case "todo":
+      showTodo(m.items ?? []);
+      break;
+    case "changes":
+      showChanges(m.turn, m.files ?? []);
+      break;
+    case "prefill":
+      input.value = m.text ?? "";
+      autoGrow();
+      input.focus();
+      break;
+    case "planReady": {
+      const card = document.createElement("div");
+      card.className = "planready";
+      card.innerHTML = `<button class="primary" data-plan="manual">✋ ${esc(S.runPlanManual)}</button><button data-plan="auto">⚡ ${esc(S.runPlanAuto)}</button>`;
+      log.appendChild(card);
       scroll();
       break;
     }
@@ -387,7 +506,7 @@ ${m.hasDiff ? `<button data-approve="diff">${esc(S.viewDiff)}</button>` : ""}<bu
       skills = m.skills ?? [];
       break;
     case "user":
-      addUser(m.text, m.context);
+      addUser(m.text, m.context, m.turn);
       setBusy(true);
       break;
     case "status":
@@ -456,6 +575,18 @@ document.addEventListener("click", (e) => {
   if (el.id === "new") return vscode.postMessage({ type: "newChat" });
   if (el.id === "history") return vscode.postMessage({ type: "history" });
   if (el.id === "perm") return cyclePerm();
+  if (el.dataset.plan) {
+    el.closest(".planready")?.remove();
+    setPerm(el.dataset.plan as Permission);
+    if (busy) return;
+    setBusy(true);
+    vscode.postMessage({ type: "send", text: S.executePlan, mode, permission, includeContext: false });
+    return;
+  }
+  if (el.dataset.rewind) return vscode.postMessage({ type: "rewind", turn: el.dataset.rewind });
+  if (el.dataset.review) return vscode.postMessage({ type: "review", turn: el.dataset.turn, uri: el.dataset.review });
+  if (el.dataset.undofile) return vscode.postMessage({ type: "undoFile", turn: el.dataset.turn, uri: el.dataset.undofile });
+  if (el.dataset.undoturn) return vscode.postMessage({ type: "undoTurn", turn: el.dataset.undoturn });
   if (el.dataset.approve) {
     const card = el.closest(".approval") as HTMLElement;
     if (el.dataset.approve === "diff") return vscode.postMessage({ type: "approvalDiff", id: card.dataset.id });

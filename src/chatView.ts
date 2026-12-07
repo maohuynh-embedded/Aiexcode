@@ -6,7 +6,8 @@ import { systemPrompt } from "./router";
 import { applyWithDiff, ApplyTarget, resolveWorkspacePath, runInTerminal, writeFileWithDiff } from "./apply";
 import { sameLanguage } from "./textUtil";
 import { AgentUI, Decision, runAgent } from "./agent";
-import type { Permission } from "./agentCore";
+import type { Permission, Todo } from "./agentCore";
+import { CheckpointStore, FileChange } from "./checkpoints";
 
 type FromWebview =
   | { type: "ready" }
@@ -14,6 +15,10 @@ type FromWebview =
   | { type: "setPermission"; permission: Permission }
   | { type: "approval"; id: string; decision: Decision }
   | { type: "approvalDiff"; id: string }
+  | { type: "review"; turn: string; uri: string }
+  | { type: "undoFile"; turn: string; uri: string }
+  | { type: "undoTurn"; turn: string }
+  | { type: "rewind"; turn: string }
   | { type: "stop" }
   | { type: "newChat" }
   | { type: "history" }
@@ -29,8 +34,10 @@ type FromWebview =
 
 /** One shown item of a conversation, kept so it can be reopened from History. */
 type Item =
-  | { kind: "user"; text: string; context?: string }
-  | { kind: "ai"; location: "local" | "online"; model: string; reason?: string; skills?: string[]; text: string; note?: string }
+  | { kind: "user"; text: string; context?: string; turn?: string }
+  | { kind: "ai"; location: "local" | "online"; model: string; reason?: string; skills?: string[]; text: string; note?: string; thinking?: string }
+  | { kind: "todo"; items: Todo[] }
+  | { kind: "changes"; turn: string; files: FileChange[] }
   | { kind: "error"; message: string }
   | { kind: "tool"; id: string; name: string; summary: string; ok?: boolean; output?: string };
 
@@ -75,6 +82,74 @@ export class ChatView implements vscode.WebviewViewProvider, AnswerSink, AgentUI
   private approvals = new Map<string, { resolve: (d: Decision) => void; diff?: () => Promise<void> }>();
   /** Tools allowed with "Always" in this chat. */
   private always = new Set<string>();
+  /** File contents before each turn, for review and undo. */
+  private readonly checkpoints = new CheckpointStore();
+  private turn = "";
+  private turnSeq = 0;
+
+  async remember(uri: vscode.Uri): Promise<void> {
+    await this.checkpoints.remember(uri);
+  }
+  todo(items: Todo[]): void {
+    const last = [...this.session.items].reverse().find((x) => x.kind === "todo" || x.kind === "user");
+    if (last?.kind === "todo") last.items = items;
+    else this.session.items.push({ kind: "todo", items });
+    this.post({ type: "todo", items });
+  }
+  thinking(text: string): void {
+    const last = this.session.items[this.session.items.length - 1];
+    if (last?.kind === "ai") last.thinking = ((last.thinking ?? "") + text).slice(-MAX_ITEM_CHARS);
+    this.post({ type: "thinking", text });
+  }
+
+  /** Shows (or refreshes) the "files changed" card of a turn. */
+  private async showChanges(turn: string): Promise<void> {
+    const files = await this.checkpoints.changes(turn);
+    const existing = this.session.items.find((x) => x.kind === "changes" && x.turn === turn) as Extract<Item, { kind: "changes" }> | undefined;
+    if (existing) existing.files = files;
+    else if (files.length) this.session.items.push({ kind: "changes", turn, files });
+    this.post({ type: "changes", turn, files });
+    void this.saveSession();
+  }
+
+  /** Rebuilds the model history from the shown items (after a rewind). */
+  private rebuildHistory(): void {
+    this.history = [];
+    let q = "";
+    for (const it of this.session.items) {
+      if (it.kind === "user") q = it.text;
+      else if (it.kind === "ai" && q && it.text) {
+        this.history.push({ role: "user", content: q.slice(0, MAX_HISTORY_CHARS) }, { role: "assistant", content: it.text.slice(0, MAX_HISTORY_CHARS) });
+        q = "";
+      }
+    }
+  }
+
+  private async rewind(turn: string): Promise<void> {
+    const idx = this.session.items.findIndex((x) => x.kind === "user" && x.turn === turn);
+    if (idx < 0) return;
+    const nFiles = this.checkpoints.filesFrom(turn);
+    const both = { label: t("Rewind code and conversation"), detail: t("Undo {0} file changes and remove the chat from this message on", String(nFiles)), code: true, chat: true };
+    const code = { label: t("Rewind code only"), detail: t("Undo {0} file changes, keep the chat", String(nFiles)), code: true, chat: false };
+    const chat = { label: t("Rewind conversation only"), detail: t("Remove the chat from this message on, keep the files"), code: false, chat: true };
+    const pick = await vscode.window.showQuickPick(nFiles ? [both, code, chat] : [chat], { title: t("Rewind to before this message") });
+    if (!pick) return;
+    this.current?.ctrl.abort();
+    this.denyAllPending();
+    if (pick.code) await this.checkpoints.rewind(turn);
+    if (pick.chat) {
+      const text = (this.session.items[idx] as Extract<Item, { kind: "user" }>).text;
+      this.session.items = this.session.items.slice(0, idx);
+      this.rebuildHistory();
+      this.post({ type: "restore", title: this.session.title, items: this.session.items });
+      this.post({ type: "prefill", text });
+    } else {
+      for (const it of this.session.items) if (it.kind === "changes" && it.turn >= turn) it.files = [];
+      this.post({ type: "restore", title: this.session.title, items: this.session.items });
+    }
+    await this.saveSession();
+    vscode.window.setStatusBarMessage(t("AI Router: rewound"), 3000);
+  }
 
   get permission(): Permission {
     return this.ctx.globalState.get<Permission>("localAiRouter.chatPermission", "ask");
@@ -123,6 +198,7 @@ export class ChatView implements vscode.WebviewViewProvider, AnswerSink, AgentUI
     this.current?.ctrl.abort();
     this.denyAllPending();
     this.always.clear();
+    this.checkpoints.clear();
     void this.saveSession();
     this.session = ChatView.emptySession();
     this.history = [];
@@ -144,6 +220,7 @@ export class ChatView implements vscode.WebviewViewProvider, AnswerSink, AgentUI
     if (!pick) return;
     this.current?.ctrl.abort();
     await this.saveSession();
+    this.checkpoints.clear();
     this.session = { ...pick.s, items: [...pick.s.items] };
     this.history = [...pick.s.history];
     this.targets.clear();
@@ -231,6 +308,20 @@ export class ChatView implements vscode.WebviewViewProvider, AnswerSink, AgentUI
       thinking: t("Working..."),
       skills: t("Skills"),
       permAsk: t("Ask"),
+      permPlan: t("Plan"),
+      permPlanTitle: t("Plan: the AI reads the project and writes a plan; nothing changes until you approve (Shift+Tab to switch)"),
+      runPlanManual: t("Carry out the plan (ask before each change)"),
+      runPlanAuto: t("Carry out the plan (auto-run)"),
+      executePlan: t("Carry out the plan above."),
+      thinkingLabel: t("Thinking"),
+      todoTitle: t("Tasks"),
+      changesTitle: t("{0} files changed"),
+      review: t("Review"),
+      undo: t("Undo"),
+      undoAll: t("Undo all"),
+      rewind: t("Rewind to before this message"),
+      fileNew: t("new"),
+      fileDeleted: t("deleted"),
       permManual: t("Manual"),
       permAuto: t("Auto-run"),
       permAskTitle: t("Ask: only answers, changes nothing (Shift+Tab to switch)"),
@@ -274,6 +365,21 @@ export class ChatView implements vscode.WebviewViewProvider, AnswerSink, AgentUI
       case "approvalDiff":
         await this.approvals.get(m.id)?.diff?.();
         return;
+      case "review":
+        await this.checkpoints.review(m.turn, m.uri);
+        return;
+      case "undoFile":
+        await this.checkpoints.undoFile(m.turn, m.uri);
+        await this.showChanges(m.turn);
+        return;
+      case "undoTurn": {
+        for (const f of await this.checkpoints.changes(m.turn)) await this.checkpoints.undoFile(m.turn, f.uri);
+        await this.showChanges(m.turn);
+        return;
+      }
+      case "rewind":
+        await this.rewind(m.turn);
+        return;
       case "newChat":
         this.startNewSession();
         return;
@@ -314,8 +420,11 @@ export class ChatView implements vscode.WebviewViewProvider, AnswerSink, AgentUI
           this.post({ type: "applied", answer: m.answer, ok: false });
           return;
         }
+        this.checkpoints.begin(this.turn);
+        await this.checkpoints.remember(target.uri);
         const ok = await applyWithDiff(target, m.code);
         this.post({ type: "applied", answer: m.answer, ok });
+        if (ok) await this.showChanges(this.turn);
         return;
       }
       case "applyFile": {
@@ -325,8 +434,11 @@ export class ChatView implements vscode.WebviewViewProvider, AnswerSink, AgentUI
           this.post({ type: "applied", answer: m.answer, ok: false });
           return;
         }
+        this.checkpoints.begin(this.turn);
+        await this.checkpoints.remember(uri);
         const ok = await writeFileWithDiff(uri, m.code.endsWith("\n") ? m.code : m.code + "\n");
         this.post({ type: "applied", answer: m.answer, ok });
+        if (ok) await this.showChanges(this.turn);
         return;
       }
       case "run":
@@ -370,6 +482,8 @@ export class ChatView implements vscode.WebviewViewProvider, AnswerSink, AgentUI
               permission,
               always: this.always,
             });
+      if (permission === "plan" && answer) this.post({ type: "planReady" });
+      if (this.checkpoints.hasChanges(this.turn)) await this.showChanges(this.turn);
       const userTurn = (g ? `${text}\n\n${g.context}` : text).slice(0, MAX_HISTORY_CHARS);
       if (answer) this.history.push({ role: "user", content: userTurn }, { role: "assistant", content: answer.slice(0, MAX_HISTORY_CHARS) });
     } finally {
@@ -415,8 +529,10 @@ export class ChatView implements vscode.WebviewViewProvider, AnswerSink, AgentUI
       this.session.title = text.replace(/\s+/g, " ").trim().slice(0, 60);
       this.post({ type: "title", title: this.session.title });
     }
-    this.session.items.push({ kind: "user", text: text.slice(0, MAX_ITEM_CHARS), context: contextLabel });
-    this.post({ type: "user", text, context: contextLabel });
+    this.turn = `t${Date.now().toString(36)}${this.turnSeq++}`;
+    this.checkpoints.begin(this.turn);
+    this.session.items.push({ kind: "user", text: text.slice(0, MAX_ITEM_CHARS), context: contextLabel, turn: this.turn });
+    this.post({ type: "user", text, context: contextLabel, turn: this.turn });
   }
   begin(meta: { location: "local" | "online"; model: string; reason?: string; skills?: string[] }): AbortSignal {
     this.current = { ctrl: new AbortController(), text: "" };

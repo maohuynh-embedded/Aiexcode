@@ -561,9 +561,33 @@ test("agent: Claude tool use, thinking, results sent back together", async () =>
   assert.equal(r.stop, "tools");
   assert.deepEqual(r.toolCalls, [{ id: "toolu_1", name: "read_file", args: { path: "src/a.ts" } }]);
   assert.equal(r.text, "Đọc file.");
-  assert.deepEqual(claudeToolBody.thinking, { type: "adaptive" });
+  assert.deepEqual(claudeToolBody.thinking, { type: "adaptive", display: "summarized" });
   assert.equal(claudeToolBody.tools[0].eager_input_streaming, true);
   assert.equal(claudeToolBody.messages.length, 3);
   assert.deepEqual(claudeToolBody.messages[1].content, raw);
   assert.deepEqual(claudeToolBody.messages[2].content.map((b: any) => b.tool_use_id), ["a", "b"]);
+});
+
+import { diffCounts } from "../src/textUtil";
+
+test("checkpoints: line counts of a change", () => {
+  assert.deepEqual(diffCounts("a\nb\nc", "a\nB\nc\nd"), { added: 2, removed: 1 });
+  assert.deepEqual(diffCounts("", "x\ny"), { added: 2, removed: 0 });
+  assert.deepEqual(diffCounts("x\ny", ""), { added: 0, removed: 2 });
+  assert.deepEqual(diffCounts("same", "same"), { added: 0, removed: 0 });
+});
+
+import { parseTodos, toolsFor } from "../src/agentCore";
+
+test("agent: plan mode tools and todo list", () => {
+  const plan = toolsFor("plan").map((t) => t.name);
+  assert.ok(plan.includes("read_file") && plan.includes("todo_write"));
+  assert.ok(!plan.includes("write_file") && !plan.includes("run_command"));
+  assert.equal(toolsFor("auto").length, TOOLS.length);
+  assert.deepEqual(parseTodos([{ content: "a", status: "completed" }, { content: "b", status: "in_progress" }, { content: "c" }, "x"]), [
+    { content: "a", status: "done" },
+    { content: "b", status: "in_progress" },
+    { content: "c", status: "pending" },
+  ]);
+  assert.equal(checkArgs("todo_write", { todos: "x" }), 'Argument "todos" of todo_write must be an array');
 });

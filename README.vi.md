@@ -1,4 +1,4 @@
-# Local AI Router (bản thử nghiệm 0.9.0)
+# Local AI Router (bản thử nghiệm 0.10.0)
 
 **Tiếng Việt** · English: see `README.md`
 
@@ -79,6 +79,13 @@ Agent cần model gọi được tool: model local như qwen3, qwen2.5, llama3.1
 
 **Các nút Apply:** khối lệnh shell giờ có nút **▶ Chạy** (chạy trong terminal AI Router sau khi hỏi); khối có tên file phía trên (hoặc trong comment dòng đầu) có nút **✓ Apply → file** để tạo hoặc cập nhật đúng file đó sau khi xem diff; cây thư mục chỉ có Copy. Apply vào file đính kèm sẽ từ chối nếu khác ngôn ngữ.
 
+## Xem lại và hoàn tác thay đổi của AI
+
+- Sau mỗi lượt có sửa file, thẻ **file đã thay đổi** liệt kê từng file kèm `+thêm −bớt`. **Xem lại** mở diff *trước ↔ sau*, trong đó có thể hoàn tác từng đoạn bằng mũi tên ở lề. **Hoàn tác** trả lại một file; **Hoàn tác tất cả** trả lại cả lượt.
+- Rê chuột lên tin nhắn của bạn và bấm **↺** để quay lại: cả code và hội thoại, chỉ code, hoặc chỉ hội thoại. Tin nhắn được đưa lại vào ô nhập để bạn sửa. (Lệnh agent đã chạy thì không hoàn tác được.)
+- **📋 Lập kế hoạch** (mức quyền thứ tư, Shift+Tab): AI chỉ đọc project và viết kế hoạch có đánh số. Nút bên dưới kế hoạch sẽ thực hiện nó ở chế độ Duyệt từng bước hoặc Tự làm.
+- Agent tự lập **danh sách việc** cho các việc nhiều bước, và model biết suy nghĩ hiện phần suy nghĩ trong khối **💭 Đang suy nghĩ** thu gọn.
+
 ## Chat của VS Code (chọn model và @router)
 
 AI Router cũng chạy trong khung Chat sẵn có của VS Code (cần VS Code 1.104 trở lên):
@@ -139,7 +146,7 @@ Lệnh **AI Router: Tạo / mở file .aiignore** tạo file mẫu ở gốc wor
 ## Build và test
 ```
 npm install
-npm test          # 39 test với server giả lập Ollama, LM Studio, Claude
+npm test          # 41 test với server giả lập Ollama, LM Studio, Claude
 npm run package   # tạo file .vsix
 ```
 Chạy thử: mở thư mục trong VS Code, `npm run build`, bấm F5, chọn "VS Code Extension Development".

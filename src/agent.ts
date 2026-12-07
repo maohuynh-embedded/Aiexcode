@@ -5,7 +5,7 @@ import * as vscode from "vscode";
 import { previewDiff, resolveWorkspacePath, writeFileWithDiff } from "./apply";
 import { answerLang, AnswerSink, AssistantDeps, checkBudget, prices } from "./assistant";
 import {
-  checkArgs, clip, describeCall, needsApproval, Permission, replaceOnce, TOOLS, trimHistory,
+  checkArgs, clip, describeCall, needsApproval, parseTodos, Permission, replaceOnce, Todo, toolsFor, trimHistory,
 } from "./agentCore";
 import { t } from "./i18n";
 import { findSecrets, isIgnored, redactSecrets } from "./privacy";
@@ -22,6 +22,10 @@ export interface AgentUI {
   toolEnd(id: string, ok: boolean, output: string): void;
   /** Asks the user; `diff` opens the proposed change in the editor. */
   approve(id: string, title: string, detail: string, diff?: () => Promise<void>): Promise<Decision>;
+  /** Called before a file or folder is created or changed, so the turn can be undone. */
+  remember(uri: vscode.Uri): Promise<void>;
+  /** The agent's task list changed. */
+  todo(items: Todo[]): void;
 }
 
 export interface AgentRequest {
@@ -50,8 +54,15 @@ export function pickAgentLocal(cands: LocalCandidate[]): LocalCandidate | undefi
   return ok.sort((a, b) => (b.profile.paramsB ?? 0) - (a.profile.paramsB ?? 0))[0];
 }
 
-function systemPrompt(root: string, lang: string): string {
+function systemPrompt(root: string, lang: string, plan: boolean): string {
+  const planRules = plan
+    ? [
+        "PLAN MODE: you may only look at the project (list_dir, read_file, search_text). Do not try to change anything.",
+        "Study what is needed, then reply with a clear, numbered implementation plan: files to create or change, what to change in each, commands to run, and how to verify. The user will approve the plan before anything is done.",
+      ]
+    : ["For work with several steps, keep a task list with todo_write and update it as you go."];
   return [
+    ...planRules,
     "You are the coding agent of AI Router, working inside VS Code on the user's project.",
     `Project root: ${root}. OS: ${os.platform()}. Shell commands run in the project root.`,
     "Use the tools to look at and change the project yourself: do not print code for the user to copy, and do not ask the user to run commands you can run.",
@@ -131,7 +142,9 @@ export async function runAgent(deps: AssistantDeps, sink: AnswerSink, ui: AgentU
 
   const ignore = await deps.ignorePatterns(root);
   const skills = renderSkills(req.skills, cfg().get<number>(online ? "skills.maxTokensOnline" : "skills.maxTokensLocal", online ? 6000 : 1500));
-  const system = systemPrompt(root.uri.fsPath, answerLang()) + (skills ? `\n\n${skills}` : "");
+  const plan = req.permission === "plan";
+  const system = systemPrompt(root.uri.fsPath, answerLang(), plan) + (skills ? `\n\n${skills}` : "");
+  const tools = toolsFor(req.permission);
   let user = req.context ? `${req.question}\n\n${req.context}` : req.question;
   if (online && findSecrets(user).length) user = redactSecrets(user);
   let messages: AgentMessage[] = [{ role: "system", content: system }, ...req.history, { role: "user", content: user }];
@@ -197,11 +210,16 @@ export async function runAgent(deps: AssistantDeps, sink: AnswerSink, ui: AgentU
         }
         return { ok: true, out: hits.join("\n") || t("No matches.") };
       }
+      case "todo_write":
+        ui.todo(parseTodos(args.todos));
+        return { ok: true, out: "Task list updated." };
       case "make_dir":
+        await ui.remember(uri);
         await vscode.workspace.fs.createDirectory(uri);
         changed++;
         return { ok: true, out: `Created ${relOf(uri)}/` };
       case "write_file": {
+        await ui.remember(uri);
         const ok = await writeFileWithDiff(uri, String(args.content), false);
         if (ok) changed++;
         return { ok, out: ok ? `Wrote ${relOf(uri)}` : "Write failed" };
@@ -215,6 +233,7 @@ export async function runAgent(deps: AssistantDeps, sink: AnswerSink, ui: AgentU
         }
         const r = replaceOnce(text, String(args.old_text), String(args.new_text));
         if (r.text === undefined) return { ok: false, out: r.error ?? "edit failed" };
+        await ui.remember(uri);
         const ok = await writeFileWithDiff(uri, r.text, false);
         if (ok) changed++;
         return { ok, out: ok ? `Edited ${relOf(uri)}` : "Edit failed" };
@@ -256,9 +275,11 @@ export async function runAgent(deps: AssistantDeps, sink: AnswerSink, ui: AgentU
         }
       }
       if (step > 1) sink.status(t("Step {0}...", step));
-      const res = await provider.chatTools!(model, messages, TOOLS, {
+      const res = await provider.chatTools!(model, messages, tools, {
         signal,
         onToken: (s) => sink.append(s),
+        onThinking: sink.thinking ? (s) => sink.thinking!(s) : undefined,
+        think: online || cfg().get<boolean>("agent.showThinking", true) ? (online ? true : local?.profile.thinking) : false,
         maxTokens: online ? 32000 : 8192,
         contextTokens: ctxTokens,
       });
@@ -281,7 +302,7 @@ export async function runAgent(deps: AssistantDeps, sink: AnswerSink, ui: AgentU
 
       for (const call of res.toolCalls) {
         const summary = describeCall(call.name, call.args);
-        ui.toolStart(call.id, call.name, summary);
+        if (call.name !== "todo_write") ui.toolStart(call.id, call.name, summary);
         let result: { ok: boolean; out: string };
         const run = () => runTool(call.name, call.args).catch((err) => ({ ok: false, out: err instanceof Error ? err.message : String(err) }));
         if (signal.aborted) result = { ok: false, out: "Stopped by the user" };
@@ -295,7 +316,7 @@ export async function runAgent(deps: AssistantDeps, sink: AnswerSink, ui: AgentU
         }
         let out = result.out;
         if (online && findSecrets(out).length) out = redactSecrets(out);
-        ui.toolEnd(call.id, result.ok, clip(result.out, 4000));
+        if (call.name !== "todo_write") ui.toolEnd(call.id, result.ok, clip(result.out, 4000));
         messages.push({ role: "tool", toolCallId: call.id, name: call.name, content: out, isError: !result.ok });
       }
       if (step === maxSteps) sink.status(t("Reached the step limit ({0}).", maxSteps));
