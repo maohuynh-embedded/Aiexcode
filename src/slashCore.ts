@@ -43,15 +43,15 @@ export function parseCommandFile(name: string, text: string): SlashCommand | und
 }
 
 /** Prompt used by /init to write AGENTS.md. */
-export const INIT_PROMPT = `Analyze this project and create (or update) AGENTS.md at the project root, for AI coding agents working on it.
-Look at the folder structure, package/build files, README, tests and a few main source files first.
-AGENTS.md should be short and concrete:
-- what the project is, in 2-3 lines;
-- how to install, build, run, test and lint (exact commands);
-- the folder layout and where the main parts live;
-- code style and conventions you see in the code;
-- anything an agent must not do (generated files, secrets, release steps).
-If AGENTS.md already exists, improve it and keep what is still true.`;
+export const INIT_PROMPT = `Create (or update) AGENTS.md at the project root: the guide every AI agent reads with each request, so keep it short (300-600 tokens, at most ~70 lines) and true.
+Gather facts first, do not guess: README, package/build files (package.json, CMakeLists.txt, Makefile, pyproject.toml), CI config, repo_map for the layout, one or two main source files for style. Run the test command once to check it.
+Sections, in this order:
+1. Title and 1-3 lines: what the project is.
+2. Commands: install, build, test (all and one file), lint, run/flash, package - exact and copy-paste ready.
+3. Layout: main folders/files, one line each.
+4. Conventions: rules not obvious from linters (style, where tests go, naming, error handling, translations).
+5. Do not: generated files, secrets, dangerous or release commands.
+Use short imperative bullets with real paths. If AGENTS.md exists, keep what is still true and fix the rest.`;
 
 /** Prompt used by /review on the current git changes. */
 export const REVIEW_PROMPT = `Review these uncommitted changes like a careful senior engineer.

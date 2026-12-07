@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.14.1
+- AGENTS.md for this repository; `/init` writes a shorter, fact-checked AGENTS.md (300-600 tokens).
+- New skills: agents-md (with template and examples), ai-agent-task-guide.
+
 ## 0.14.0
 - Local agent keeps its context small: `repo_map` and `file_outline` tools, outline instead of whole text for big files, observation masking of old tool outputs (in batches, cache friendly), shorter command output, prompt rules to map first and write early.
 - Skills can have a detailed `reference.md`; it is added while the budget allows and readable with `read_skill`. Local skill budget 1500 → 2500 tokens.
