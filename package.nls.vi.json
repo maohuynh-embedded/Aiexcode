@@ -54,5 +54,17 @@
   "command.generateTests": "Sinh test",
   "config.inlineSuggest.debugLog": "Ghi mỗi lần gợi ý inline (model, thời gian, nội dung) vào Output → AI Router.",
   "view.chat": "Chat",
-  "command.openChat": "Mở khung chat"
+  "command.openChat": "Mở khung chat",
+  "command.showSkills": "Xem các skill",
+  "command.openSkillsFolder": "Mở thư mục skill",
+  "command.reloadSkills": "Tải lại skill",
+  "config.skills.enabled": "Đưa skill của bạn (SKILL.md của Claude, AGENTS.md, hướng dẫn ChatGPT) vào nội dung AI đọc.",
+  "config.skills.folder": "Thư mục skill riêng của bạn, dùng chung cho mọi project. Chép file hoặc thư mục skill vào đây.",
+  "config.skills.extraFolders": "Các thư mục khác để đọc skill.",
+  "config.skills.includeToolFolders": "Đọc thêm ~/.claude/skills, ~/.codex/skills và ~/.agents/skills.",
+  "config.skills.projectRules": "Luôn dùng AGENTS.md, CLAUDE.md, .github/copilot-instructions.md và .cursorrules của project.",
+  "config.skills.autoSelect": "Tự chọn skill hợp với câu hỏi theo mô tả khi bạn không gọi bằng /tên.",
+  "config.skills.maxAuto": "Số skill tối đa được tự chọn cho một yêu cầu.",
+  "config.skills.maxTokensLocal": "Số token skill tối đa gửi cho model local (model nhỏ có ngữ cảnh nhỏ).",
+  "config.skills.maxTokensOnline": "Số token skill tối đa gửi cho Claude (có cache nên gửi lại rẻ)."
 }

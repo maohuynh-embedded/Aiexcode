@@ -14,6 +14,18 @@ export class ProvidersView implements vscode.TreeDataProvider<Node> {
   private entries: ProviderEntry[] = [];
   private scanning = false;
   private setupNeed: SetupNeed = "none";
+  private skillCount = -1;
+
+  setSkillCount(n: number): void {
+    this.skillCount = n;
+    this.changed.fire();
+  }
+
+  private skillsNode(): Node[] {
+    if (this.skillCount < 0) return [];
+    const label = this.skillCount ? t("Skills: {0} loaded", String(this.skillCount)) : t("Skills: none yet. Click to add");
+    return [{ kind: "hint", label, command: { command: "localAiRouter.showSkills", title: "" }, icon: "book" }];
+  }
 
   setSetupNeed(need: SetupNeed): void {
     this.setupNeed = need;
@@ -55,7 +67,7 @@ export class ProvidersView implements vscode.TreeDataProvider<Node> {
       }
       // Running local backends first, then Claude, then offline ones.
       const rank = (e: ProviderEntry) => (e.status.state === "online" ? (e.provider.location === "local" ? 0 : 1) : 2);
-      return [...this.setupHints(), ...[...this.entries].sort((a, b) => rank(a) - rank(b)).map((entry): Node => ({ kind: "provider", entry }))];
+      return [...this.setupHints(), ...this.skillsNode(), ...[...this.entries].sort((a, b) => rank(a) - rank(b)).map((entry): Node => ({ kind: "provider", entry }))];
     }
     if (node.kind === "provider") {
       const { status } = node.entry;

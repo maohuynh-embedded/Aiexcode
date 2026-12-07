@@ -10,6 +10,7 @@ import { Provider } from "./providers/types";
 import { buildProviders, discover, EndpointConfig, ProviderEntry } from "./registry";
 import { LocalCandidate } from "./router";
 import { Node, ProvidersView } from "./providersView";
+import { SkillLibrary } from "./skills";
 import { fmtTokens, UsageTracker } from "./usage";
 import { LocalInlineProvider, pickInlineModel } from "./inline";
 import { installLmStudio, installOllama, localNeed, promptLocalSetup, pullModels, signInClaude, startLocalAi } from "./setup";
@@ -101,7 +102,16 @@ export function activate(context: vscode.ExtensionContext): void {
   watcher.onDidDelete(() => ignoreCache.clear());
   context.subscriptions.push(watcher);
 
-  const deps: AssistantDeps = { claude, usage, log, locals: localCandidates, ignorePatterns, sink: () => chatView.reveal() };
+  const skills = new SkillLibrary(log);
+  context.subscriptions.push(
+    skills,
+    skills.onDidChange((list) => {
+      view.setSkillCount(list.length);
+      chatView.skillsChanged();
+    }),
+  );
+  void skills.reload();
+  const deps: AssistantDeps = { claude, usage, log, locals: localCandidates, ignorePatterns, skills, sink: () => chatView.reveal() };
   chatView.setDeps(deps);
 
   const inlineProvider = new LocalInlineProvider(localCandidates, log);
@@ -180,6 +190,12 @@ export function activate(context: vscode.ExtensionContext): void {
   context.subscriptions.push(
     vscode.commands.registerCommand("localAiRouter.refresh", refresh),
     vscode.commands.registerCommand("localAiRouter.openChat", () => chatView.reveal()),
+    vscode.commands.registerCommand("localAiRouter.showSkills", () => skills.show()),
+    vscode.commands.registerCommand("localAiRouter.openSkillsFolder", () => skills.openFolder()),
+    vscode.commands.registerCommand("localAiRouter.reloadSkills", async () => {
+      const list = await skills.reload();
+      vscode.window.showInformationMessage(t("Skills loaded: {0}", String(list.length)));
+    }),
     vscode.commands.registerCommand("localAiRouter.signInClaude", () =>
       signInClaude(() => vscode.commands.executeCommand("localAiRouter.setClaudeKey") as Thenable<void> as Promise<void>, refresh),
     ),

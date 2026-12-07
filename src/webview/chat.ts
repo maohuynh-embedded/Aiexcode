@@ -7,6 +7,7 @@ type Mode = "auto" | "local" | "online";
 let S: Record<string, string> = {};
 let mode: Mode = "auto";
 let busy = false;
+let skills: { name: string; description: string }[] = [];
 
 const app = document.getElementById("app")!;
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
@@ -42,6 +43,7 @@ app.innerHTML = `
 <div id="log"></div>
 <div class="composer">
   <div class="ctx"><label><input type="checkbox" id="inc" checked> <span id="ctxLabel"></span></label></div>
+  <div id="skillMenu" class="skill-menu" hidden></div>
   <textarea id="input" rows="3"></textarea>
   <div class="row"><span class="hint" id="hint"></span><button id="send" class="primary"></button></div>
 </div>`;
@@ -51,6 +53,54 @@ const sendBtn = document.getElementById("send") as HTMLButtonElement;
 const inc = document.getElementById("inc") as HTMLInputElement;
 const ctxLabel = document.getElementById("ctxLabel")!;
 const modes = app.querySelector(".modes") as HTMLDivElement;
+const skillMenu = document.getElementById("skillMenu") as HTMLDivElement;
+let menuItems: string[] = [];
+let menuIndex = 0;
+
+/** The "/word" being typed just before the cursor, if any. */
+function slashWord(): { start: number; word: string } | undefined {
+  const upto = input.value.slice(0, input.selectionStart ?? 0);
+  const m = /(^|\s)\/([\w-]*)$/.exec(upto);
+  return m ? { start: upto.length - m[2].length - 1, word: m[2].toLowerCase() } : undefined;
+}
+
+function updateSkillMenu() {
+  const sw = slashWord();
+  const list = sw ? skills.filter((s) => s.name.includes(sw.word)).slice(0, 8) : [];
+  menuItems = list.map((s) => s.name);
+  if (!list.length) {
+    skillMenu.hidden = true;
+    return;
+  }
+  menuIndex = Math.min(menuIndex, list.length - 1);
+  skillMenu.innerHTML = list
+    .map((s, i) => `<div class="item${i === menuIndex ? " on" : ""}" data-skill="${esc(s.name)}"><b>/${esc(s.name)}</b> <span>${esc(s.description)}</span></div>`)
+    .join("");
+  skillMenu.hidden = false;
+}
+
+function chooseSkill(name: string) {
+  const sw = slashWord();
+  if (!sw) return;
+  const end = input.selectionStart ?? input.value.length;
+  input.value = input.value.slice(0, sw.start) + "/" + name + " " + input.value.slice(end);
+  const pos = sw.start + name.length + 2;
+  input.setSelectionRange(pos, pos);
+  skillMenu.hidden = true;
+  input.focus();
+}
+
+skillMenu.addEventListener("mousedown", (e) => {
+  const el = (e.target as HTMLElement).closest<HTMLElement>("[data-skill]");
+  if (!el) return;
+  e.preventDefault();
+  chooseSkill(el.dataset.skill!);
+});
+input.addEventListener("input", () => {
+  menuIndex = 0;
+  updateSkillMenu();
+});
+input.addEventListener("blur", () => setTimeout(() => (skillMenu.hidden = true), 100));
 
 let answerEl: HTMLElement | undefined;
 let answerBody: HTMLElement | undefined;
@@ -122,7 +172,7 @@ function pending(on: boolean, text?: string) {
   }
 }
 
-function begin(m: { location: string; model: string; reason?: string; id: number; canApply: boolean }) {
+function begin(m: { location: string; model: string; reason?: string; id: number; canApply: boolean; skills?: string[] }) {
   currentAnswer = m.id;
   currentCanApply = m.canApply;
   pending(false);
@@ -132,7 +182,9 @@ function begin(m: { location: string; model: string; reason?: string; id: number
   answerEl.className = `msg ai ${m.location}`;
   const badge = m.location === "local" ? `🖥 ${esc(S.local)}` : "☁️ Claude";
   answerEl.innerHTML = `<div class="who"><span class="badge ${m.location}">${badge}</span> <span class="model">${esc(m.model)}</span></div>
-${m.reason ? `<div class="reason">${esc(m.reason)}</div>` : ""}<div class="body md"><span class="cursor"></span></div><div class="note"></div>`;
+${m.reason ? `<div class="reason">${esc(m.reason)}</div>` : ""}${
+    m.skills?.length ? `<div class="skills">${esc(S.skills)}: ${m.skills.map((n) => `<span class="chip">/${esc(n)}</span>`).join(" ")}</div>` : ""
+  }<div class="body md"><span class="cursor"></span></div><div class="note"></div>`;
   answerBody = answerEl.querySelector(".body") as HTMLElement;
   log.appendChild(answerEl);
   scroll();
@@ -153,6 +205,7 @@ window.addEventListener("message", (e) => {
     case "init":
       S = m.strings;
       mode = m.mode;
+      skills = m.skills ?? [];
       input.placeholder = S.placeholder;
       (document.getElementById("new") as HTMLButtonElement).textContent = "＋ " + S.newChat;
       setBusy(false);
@@ -162,6 +215,9 @@ window.addEventListener("message", (e) => {
       break;
     case "context":
       setContext(m.label);
+      break;
+    case "skills":
+      skills = m.skills ?? [];
       break;
     case "user":
       addUser(m.text, m.context);
@@ -250,6 +306,23 @@ document.addEventListener("click", (e) => {
 });
 
 input.addEventListener("keydown", (e) => {
+  if (!skillMenu.hidden && menuItems.length) {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      menuIndex = (menuIndex + (e.key === "ArrowDown" ? 1 : menuItems.length - 1)) % menuItems.length;
+      updateSkillMenu();
+      return;
+    }
+    if ((e.key === "Enter" || e.key === "Tab") && !e.isComposing) {
+      e.preventDefault();
+      chooseSkill(menuItems[menuIndex]);
+      return;
+    }
+    if (e.key === "Escape") {
+      skillMenu.hidden = true;
+      return;
+    }
+  }
   if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
     e.preventDefault();
     send();

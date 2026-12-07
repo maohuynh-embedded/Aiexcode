@@ -2,7 +2,7 @@
   "name": "local-ai-router",
   "displayName": "%displayName%",
   "description": "%description%",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "publisher": "maohuynh",
   "license": "MIT",
   "engines": {
@@ -165,6 +165,24 @@
         "title": "%command.openChat%",
         "category": "AI Router",
         "icon": "$(comment-discussion)"
+      },
+      {
+        "command": "localAiRouter.showSkills",
+        "title": "%command.showSkills%",
+        "category": "AI Router",
+        "icon": "$(book)"
+      },
+      {
+        "command": "localAiRouter.openSkillsFolder",
+        "title": "%command.openSkillsFolder%",
+        "category": "AI Router",
+        "icon": "$(folder-opened)"
+      },
+      {
+        "command": "localAiRouter.reloadSkills",
+        "title": "%command.reloadSkills%",
+        "category": "AI Router",
+        "icon": "$(refresh)"
       }
     ],
     "menus": {
@@ -192,6 +210,11 @@
         {
           "command": "localAiRouter.setupLocalAi",
           "when": "view == localAiRouter.providers",
+          "group": "navigation@5"
+        },
+        {
+          "command": "localAiRouter.showSkills",
+          "when": "view == localAiRouter.providers || view == localAiRouter.chat",
           "group": "navigation@5"
         }
       ],
@@ -435,6 +458,58 @@
           "type": "boolean",
           "default": false,
           "description": "%config.inlineSuggest.debugLog%"
+        },
+        "localAiRouter.skills.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "%config.skills.enabled%"
+        },
+        "localAiRouter.skills.folder": {
+          "type": "string",
+          "default": "~/.ai-router/skills",
+          "description": "%config.skills.folder%"
+        },
+        "localAiRouter.skills.extraFolders": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "description": "%config.skills.extraFolders%"
+        },
+        "localAiRouter.skills.includeToolFolders": {
+          "type": "boolean",
+          "default": true,
+          "description": "%config.skills.includeToolFolders%"
+        },
+        "localAiRouter.skills.projectRules": {
+          "type": "boolean",
+          "default": true,
+          "description": "%config.skills.projectRules%"
+        },
+        "localAiRouter.skills.autoSelect": {
+          "type": "boolean",
+          "default": true,
+          "description": "%config.skills.autoSelect%"
+        },
+        "localAiRouter.skills.maxAuto": {
+          "type": "number",
+          "default": 2,
+          "minimum": 0,
+          "maximum": 5,
+          "description": "%config.skills.maxAuto%"
+        },
+        "localAiRouter.skills.maxTokensLocal": {
+          "type": "number",
+          "default": 1500,
+          "minimum": 0,
+          "description": "%config.skills.maxTokensLocal%"
+        },
+        "localAiRouter.skills.maxTokensOnline": {
+          "type": "number",
+          "default": 6000,
+          "minimum": 0,
+          "description": "%config.skills.maxTokensOnline%"
         }
       }
     },

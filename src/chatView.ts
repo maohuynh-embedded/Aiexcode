@@ -1,5 +1,5 @@
 import * as vscode from "vscode";
-import { answerLang, AnswerSink, AssistantDeps, gather, Mode, runJob } from "./assistant";
+import { answerLang, AnswerSink, AssistantDeps, gather, Mode, pickSkills, runJob } from "./assistant";
 import { t } from "./i18n";
 import { ChatMessage } from "./providers/types";
 import { systemPrompt } from "./router";
@@ -83,9 +83,18 @@ export class ChatView implements vscode.WebviewViewProvider, AnswerSink {
     });
   }
 
+  private skillList(): { name: string; description: string }[] {
+    return (this.deps?.skills.all ?? []).filter((s) => !s.always).map((s) => ({ name: s.name, description: s.description }));
+  }
+
+  /** Sends the current skill names to the chat (for the /name suggestions). */
+  skillsChanged(): void {
+    if (this.ready) this.post({ type: "skills", skills: this.skillList() });
+  }
+
   private strings(): Record<string, string> {
     return {
-      placeholder: t("Ask about your code... (Enter to send, Shift+Enter for a new line)"),
+      placeholder: t("Ask about your code... (Enter to send, Shift+Enter for a new line, / for skills)"),
       send: t("Send"),
       stop: t("Stop"),
       newChat: t("New chat"),
@@ -111,6 +120,7 @@ export class ChatView implements vscode.WebviewViewProvider, AnswerSink {
       analyze: t("Analyze problems / bugs"),
       refactor: t("Refactor"),
       thinking: t("Working..."),
+      skills: t("Skills"),
     };
   }
 
@@ -118,7 +128,7 @@ export class ChatView implements vscode.WebviewViewProvider, AnswerSink {
     switch (m.type) {
       case "ready":
         this.ready = true;
-        this.view?.webview.postMessage({ type: "init", strings: this.strings(), mode: this.mode, context: gather(false)?.label ?? "" });
+        this.view?.webview.postMessage({ type: "init", strings: this.strings(), mode: this.mode, context: gather(false)?.label ?? "", skills: this.skillList() });
         for (const q of this.queue.splice(0)) this.view?.webview.postMessage(q);
         this.waiters.splice(0).forEach((w) => w());
         return;
@@ -178,10 +188,12 @@ export class ChatView implements vscode.WebviewViewProvider, AnswerSink {
     if (!this.deps || this.busy || !text.trim()) return;
     const g = includeContext ? gather(false) : undefined;
     this.user(text, g?.label, g?.target);
+    const picked = pickSkills(this.deps, text, g?.language);
     const job = {
       kind: "custom" as const,
       system: systemPrompt(answerLang(), g?.language),
-      question: text,
+      question: picked.question,
+      skills: picked.skills,
       context: g?.context ?? "",
       history: this.history.slice(-MAX_HISTORY),
     };
@@ -218,7 +230,7 @@ export class ChatView implements vscode.WebviewViewProvider, AnswerSink {
     this.pendingTarget = target;
     this.post({ type: "user", text, context: contextLabel });
   }
-  begin(meta: { location: "local" | "online"; model: string; reason?: string }): AbortSignal {
+  begin(meta: { location: "local" | "online"; model: string; reason?: string; skills?: string[] }): AbortSignal {
     this.current = { ctrl: new AbortController(), text: "" };
     const id = this.nextAnswer++;
     if (this.pendingTarget) this.targets.set(id, this.pendingTarget);

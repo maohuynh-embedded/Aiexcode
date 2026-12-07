@@ -347,3 +347,50 @@ test("apply: keeps the original indentation", () => {
   assert.equal(reindent("a();", "b();"), "a();");
   assert.equal(reindent("    a();", "    b();"), "    a();");
 });
+
+import { parseSkill, renderSkills, selectSkills, stripMentions } from "../src/skillsCore";
+
+test("skills: reads Claude SKILL.md, AGENTS.md, GPT json and plain text", () => {
+  const claude = parseSkill("/s/pdf-tools/SKILL.md", "---\nname: pdf-tools\ndescription: Extract text and tables from PDF files\n---\n# PDF\nUse pdfplumber.");
+  assert.equal(claude?.name, "pdf-tools");
+  assert.equal(claude?.source, "claude");
+  assert.equal(claude?.body, "# PDF\nUse pdfplumber.");
+  const noName = parseSkill("/s/react-review/SKILL.md", "---\ndescription: >\n  Review React components\n---\nCheck hooks.");
+  assert.equal(noName?.name, "react-review");
+  assert.equal(noName?.description, "Review React components");
+  const agents = parseSkill("/p/AGENTS.md", "# Rules\nUse pnpm.");
+  assert.equal(agents?.always, true);
+  const gpt = parseSkill("/s/sql.json", JSON.stringify({ name: "SQL Expert", description: "Postgres queries", instructions: "Always explain the plan." }));
+  assert.equal(gpt?.name, "sql-expert");
+  assert.equal(gpt?.source, "gpt");
+  const txt = parseSkill("/s/Viết Email.txt", "Viết email lịch sự\nLuôn chào hỏi.");
+  assert.equal(txt?.name, "viet-email");
+  assert.equal(txt?.description, "Viết email lịch sự");
+  assert.equal(parseSkill("/s/bad.json", "{oops"), undefined);
+});
+
+test("skills: picks by /name, by description, and keeps project rules", () => {
+  const skills = [
+    parseSkill("/s/pdf-tools/SKILL.md", "---\nname: pdf-tools\ndescription: Extract text and tables from PDF files\n---\nUse pdfplumber.")!,
+    parseSkill("/s/commit/SKILL.md", "---\nname: commit-message\ndescription: Write git commit messages\n---\nConventional commits.")!,
+    parseSkill("/p/AGENTS.md", "Use pnpm.")!,
+  ];
+  let r = selectSkills(skills, "/commit-message for this diff");
+  assert.deepEqual(r.selected.map((s) => s.name).sort(), ["agents", "commit-message"]);
+  assert.equal(stripMentions("/commit-message for this diff", r.mentioned), "for this diff");
+  r = selectSkills(skills, "how do I extract tables from a pdf?");
+  assert.ok(r.selected.some((s) => s.name === "pdf-tools"));
+  assert.ok(!r.selected.some((s) => s.name === "commit-message"));
+  r = selectSkills(skills, "how do I extract tables from a pdf?", { auto: false });
+  assert.deepEqual(r.selected.map((s) => s.name), ["agents"]);
+  assert.equal(stripMentions("see /usr/bin and /unknown", []), "see /usr/bin and /unknown");
+});
+
+test("skills: rendered within the token budget", () => {
+  const big = parseSkill("/s/big.md", "# Big\n" + "x".repeat(10000))!;
+  const out = renderSkills([big], 500);
+  assert.ok(out.length < 500 * 4 + 300);
+  assert.match(out, /skill truncated/);
+  assert.equal(renderSkills([big], 0), "");
+  assert.equal(renderSkills([], 1000), "");
+});

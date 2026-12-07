@@ -54,5 +54,17 @@
   "command.generateTests": "Generate tests",
   "config.inlineSuggest.debugLog": "Log every inline suggestion (model, time, text) to Output → AI Router.",
   "view.chat": "Chat",
-  "command.openChat": "Open chat"
+  "command.openChat": "Open chat",
+  "command.showSkills": "Show skills",
+  "command.openSkillsFolder": "Open skills folder",
+  "command.reloadSkills": "Reload skills",
+  "config.skills.enabled": "Add your skills (Claude SKILL.md, AGENTS.md, ChatGPT instructions) to what the AI reads.",
+  "config.skills.folder": "Your own skills folder, shared by every project. Copy skill files or folders here.",
+  "config.skills.extraFolders": "More folders to read skills from.",
+  "config.skills.includeToolFolders": "Also read ~/.claude/skills, ~/.codex/skills and ~/.agents/skills.",
+  "config.skills.projectRules": "Always use the project's AGENTS.md, CLAUDE.md, .github/copilot-instructions.md and .cursorrules.",
+  "config.skills.autoSelect": "Pick matching skills automatically from their description when you don't name one with /name.",
+  "config.skills.maxAuto": "How many skills can be picked automatically for one request.",
+  "config.skills.maxTokensLocal": "Most tokens of skills sent to a local model (small models have small context).",
+  "config.skills.maxTokensOnline": "Most tokens of skills sent to Claude (cached, so repeats are cheap)."
 }

@@ -39,3 +39,8 @@ Mục tiêu: kết nối các AI đang dùng (local: Qwen 3.5, Gemma qua Ollama/
 ## v0.5.0
 - Khung chat ở thanh bên giống Copilot Chat: streaming markdown, chế độ Tự động/Local/Claude, nhớ hội thoại / Sidebar chat.
 - Nút Áp dụng: xem diff rồi Chấp nhận/Bỏ, ghi thẳng vào file / Apply with diff preview.
+
+## v0.6.0
+- Skill dùng chung: đọc SKILL.md (Claude/Codex), AGENTS.md/CLAUDE.md/copilot-instructions, hướng dẫn GPT (.md/.txt/.json).
+- Chọn skill bằng /tên trong chat (có gợi ý), hoặc tự chọn theo mô tả; hiện skill đã dùng trên câu trả lời.
+- Panel hiện số skill; lệnh Xem / Mở thư mục / Tải lại skill.

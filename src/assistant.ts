@@ -9,13 +9,15 @@ import {
 } from "./router";
 import { fmtTokens, Prices, UsageTracker } from "./usage";
 import type { ApplyTarget } from "./apply";
+import type { SkillLibrary } from "./skills";
+import { renderSkills, selectSkills, Skill, stripMentions } from "./skillsCore";
 
 /** Where an answer is shown: the chat panel (or any other view) implements this. */
 export interface AnswerSink {
   /** A new user turn: what was asked, and which code it is about. */
   user(text: string, contextLabel?: string, target?: ApplyTarget): void;
   /** An answer starts. Returns the signal that the Stop button aborts. */
-  begin(meta: { location: "local" | "online"; model: string; reason?: string }): AbortSignal;
+  begin(meta: { location: "local" | "online"; model: string; reason?: string; skills?: string[] }): AbortSignal;
   append(text: string): void;
   /** Answer finished; `note` is the footer (time, tokens, cost). */
   end(note: string): void;
@@ -30,6 +32,7 @@ export interface AssistantDeps {
   log: vscode.OutputChannel;
   locals: () => LocalCandidate[];
   ignorePatterns: (folder?: vscode.WorkspaceFolder) => Promise<string[]>;
+  skills: SkillLibrary;
   /** Opens the chat panel and returns its sink. */
   sink: () => Promise<AnswerSink>;
 }
@@ -43,6 +46,24 @@ export interface Job {
   question: string;
   context: string;
   history: ChatMessage[];
+  /** Skills (instruction files) added to the system prompt. */
+  skills?: Skill[];
+}
+
+/** Picks the skills for a question and removes the /name mentions from it. */
+export function pickSkills(deps: AssistantDeps, question: string, language?: string): { skills: Skill[]; question: string } {
+  if (!deps.skills.enabled()) return { skills: [], question };
+  const c = cfg();
+  const { selected, mentioned } = selectSkills(deps.skills.all, question, {
+    language,
+    auto: c.get<boolean>("skills.autoSelect", true),
+    maxAuto: c.get<number>("skills.maxAuto", 2),
+  });
+  return { skills: selected, question: stripMentions(question, mentioned) || question };
+}
+
+function skillBudget(location: "local" | "online"): number {
+  return location === "local" ? cfg().get<number>("skills.maxTokensLocal", 1500) : cfg().get<number>("skills.maxTokensOnline", 6000);
 }
 
 export interface Gathered {
@@ -151,9 +172,11 @@ async function checkBudget(estimate: number, deps: AssistantDeps): Promise<boole
   return true;
 }
 
-function messagesOf(job: Job): ChatMessage[] {
+function messagesOf(job: Job, location: "local" | "online" = "local"): ChatMessage[] {
   const user = job.context ? `${job.question}\n\n${job.context}` : job.question;
-  return [{ role: "system", content: job.system }, ...job.history, { role: "user", content: user }];
+  const skills = renderSkills(job.skills ?? [], skillBudget(location));
+  const system = skills ? `${job.system}\n\n${skills}` : job.system;
+  return [{ role: "system", content: system }, ...job.history, { role: "user", content: user }];
 }
 
 const isAbort = (err: unknown) => err instanceof Error && (err.name === "AbortError" || err.name === "APIUserAbortError");
@@ -217,8 +240,8 @@ export async function runJob(
 async function runLocal(
   deps: AssistantDeps, sink: AnswerSink, local: LocalCandidate, job: Job, reason: string,
 ): Promise<{ ok: boolean; aborted: boolean; text: string }> {
-  const signal = sink.begin({ location: "local", model: local.profile.modelId, reason });
-  const messages = messagesOf(job);
+  const signal = sink.begin({ location: "local", model: local.profile.modelId, reason, skills: job.skills?.map((s) => s.name) });
+  const messages = messagesOf(job, "local");
   const started = Date.now();
   try {
     const res = await local.provider.chat(local.profile.modelId, messages, { signal, onToken: (s) => sink.append(s) });
@@ -281,7 +304,7 @@ async function runOnline(deps: AssistantDeps, sink: AnswerSink, local: LocalCand
     }
   }
   const finalJob: Job = { ...job, question, context, history };
-  const messages = messagesOf(finalJob);
+  const messages = messagesOf(finalJob, "online");
 
   // 3. Budget and confirmation.
   const estimate = estimateTokens(messages.map((m) => m.content).join("\n")) + 1500;
@@ -304,7 +327,7 @@ async function runOnline(deps: AssistantDeps, sink: AnswerSink, local: LocalCand
   }
 
   const model = cfg().get<string>("claude.model", "claude-opus-5-5");
-  const signal = sink.begin({ location: "online", model, reason });
+  const signal = sink.begin({ location: "online", model, reason, skills: job.skills?.map((s) => s.name) });
   const started = Date.now();
   try {
     const res = await deps.claude.chat(model, messages, { signal, onToken: (s) => sink.append(s) });
@@ -351,12 +374,20 @@ export async function ask(deps: AssistantDeps, opts: { kind?: TaskKind; forceOnl
     question = q;
     shown = q;
   }
+  const picked = pickSkills(deps, question, g.language);
   const sink = await deps.sink();
   sink.user(shown, g.label, g.target);
   await runJob(
     deps,
     sink,
-    { kind, system: systemPrompt(lang, TASK_IS_CODE[kind] ? g.language : undefined), question, context: g.context, history: [] },
+    {
+      kind,
+      system: systemPrompt(lang, TASK_IS_CODE[kind] ? g.language : undefined),
+      question: picked.question,
+      context: g.context,
+      history: [],
+      skills: picked.skills,
+    },
     { mode: opts.forceOnline ? "online" : "auto", files: g.files, multiFile: g.multiFile },
   );
 }

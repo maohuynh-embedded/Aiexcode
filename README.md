@@ -1,4 +1,4 @@
-# Local AI Router (preview 0.5.0)
+# Local AI Router (preview 0.6.0)
 
 **English** · Tiếng Việt: xem file `README.vi.md`
 
@@ -61,6 +61,15 @@ Click the **AI Router** icon in the activity bar → **Chat** (or **Ctrl+Shift+I
 ### Applying changes
 Every code block has buttons: **✓ Apply**, Copy, Insert, Replace selection, New file.
 **Apply** (when the question was about a file or selection) opens a diff of the current code against the AI's version; press **Accept** to write it into the file, or **Discard**. Indentation is kept, and the changed code is selected afterwards so you can undo with Cmd+Z.
+
+## Skills
+
+Copy the skills you already use with Claude, Codex/OpenAI or ChatGPT into a folder, and every AI here (local and Claude) reads them.
+
+- **Where:** your own folder `~/.ai-router/skills` (command "AI Router: Open skills folder" creates it with an example), the project's `.ai-skills/`, `.claude/skills/`, `.agents/skills/`, and also `~/.claude/skills`, `~/.codex/skills`.
+- **Formats:** a folder with `SKILL.md` (Claude / Codex skills, front matter `name` and `description`); `AGENTS.md`, `CLAUDE.md`, `.github/copilot-instructions.md`, `.cursorrules` (project rules, always used); ChatGPT custom GPT instructions pasted into a `.md` / `.txt` file (the first line is the description); JSON `{"name", "description", "instructions"}`.
+- **Use:** type `/` in the chat to pick a skill, e.g. `/commit-message`. Without `/name`, up to 2 skills whose name or description matches the question are added. The answer shows which skills were used.
+- **Learning:** the models are not retrained. The skill text is sent with each request (up to 1,500 tokens for local models, 6,000 for Claude, where it is cached). Edit a file and the next request uses the new version.
 
 ## How the router picks an AI
 1. File matches `.aiignore` → **local only**, even if you asked for online.

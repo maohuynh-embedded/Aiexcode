@@ -1,4 +1,4 @@
-# Local AI Router (bản thử nghiệm 0.5.0)
+# Local AI Router (bản thử nghiệm 0.6.0)
 
 **Tiếng Việt** · English: see `README.md`
 
@@ -61,6 +61,15 @@ Bấm biểu tượng **AI Router** ở thanh bên → **Chat** (hoặc **Ctrl+S
 ### Áp dụng thay đổi
 Mỗi khối code có nút: **✓ Áp dụng**, Copy, Chèn, Thay đoạn chọn, File mới.
 **Áp dụng** (khi câu hỏi gắn với một file hoặc đoạn chọn) mở diff giữa code hiện tại và bản của AI; bấm **Chấp nhận** để ghi vào file, hoặc **Bỏ**. Giữ nguyên thụt lề, và đoạn vừa đổi được bôi đen sẵn để Cmd+Z nếu cần.
+
+## Skill
+
+Chép các skill bạn đang dùng với Claude, Codex/OpenAI hay ChatGPT vào một thư mục, mọi AI ở đây (local và Claude) đều đọc được.
+
+- **Đặt ở đâu:** thư mục riêng `~/.ai-router/skills` (lệnh "AI Router: Mở thư mục skill" sẽ tạo kèm ví dụ), trong project là `.ai-skills/`, `.claude/skills/`, `.agents/skills/`, và cả `~/.claude/skills`, `~/.codex/skills`.
+- **Định dạng:** thư mục có `SKILL.md` (skill của Claude / Codex, phần đầu có `name` và `description`); `AGENTS.md`, `CLAUDE.md`, `.github/copilot-instructions.md`, `.cursorrules` (quy tắc project, luôn dùng); hướng dẫn custom GPT của ChatGPT dán vào file `.md` / `.txt` (dòng đầu là mô tả); JSON `{"name", "description", "instructions"}`.
+- **Cách dùng:** gõ `/` trong chat để chọn skill, ví dụ `/commit-message`. Nếu không gọi `/tên`, tối đa 2 skill có tên hoặc mô tả khớp câu hỏi sẽ được thêm vào. Câu trả lời hiện các skill đã dùng.
+- **Về chuyện "học":** model không được huấn luyện lại. Nội dung skill được gửi kèm mỗi yêu cầu (tối đa 1.500 token cho model local, 6.000 cho Claude, có cache). Sửa file skill thì yêu cầu tiếp theo dùng bản mới.
 
 ## Bộ định tuyến chọn AI thế nào
 1. File khớp `.aiignore` → **chỉ local**, kể cả khi bạn chọn hỏi online.
