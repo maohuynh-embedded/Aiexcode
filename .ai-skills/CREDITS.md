@@ -1,10 +1,16 @@
 # Credits
 
-Short versions written for small local models, based on these open-source skill collections:
+Short versions written for small local models (about 200-450 tokens each), based on these open-source skill collections:
 
 - obra/superpowers (MIT, Jesse Vincent): systematic-debugging, test-driven-development, writing-plans, verification-before-completion, code-review (receiving review).
-- addyosmani/agent-skills (MIT, Addy Osmani): context-engineering, incremental-implementation, code-review-and-quality, code-simplification, security-and-hardening, git-workflow-and-versioning, performance-optimization, planning-and-task-breakdown.
-- anthropics/skills (Apache-2.0, Anthropic): webapp-testing, mcp-builder.
+- addyosmani/agent-skills (MIT, Addy Osmani): context-engineering, incremental-implementation, code-review-and-quality, code-simplification, security-and-hardening, git-workflow-and-versioning, performance-optimization, planning-and-task-breakdown, api-and-interface-design.
+- anthropics/skills (Apache-2.0, Anthropic): pdf, webapp-testing, mcp-builder.
+- jherrodthomas/automotive-skills-suite (MIT, Jherrod Thomas): method outline for HARA, TARA, ASPICE gap analysis, UDS and AUTOSAR SWC skills.
 
-local-context-budget, algorithms-and-data-structures and vscode-extension-dev are written for this project.
-The full originals are at github.com/obra/superpowers, github.com/addyosmani/agent-skills and github.com/anthropics/skills.
+The other skills (local-context-budget, document-analysis, algorithms, embedded-c-firmware, misra-c, rtos-firmware,
+cortex-m-hardfault-debugging, can-bus-and-uds, iso-26262, iso-21434, automotive-spice, autosar, requirements-engineering,
+quality-problem-solving, software-design-architecture, uml-sysml-diagrams, reading-diagrams-and-schematics,
+state-machine-design, vscode-extension-dev) are written for this project.
+
+These are summaries for day-to-day work, not the normative text of ISO 26262, ISO/SAE 21434, ISO 14229, MISRA or ASPICE:
+check the standard for anything that goes into a safety or security case.
