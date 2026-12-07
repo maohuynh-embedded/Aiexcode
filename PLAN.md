@@ -70,3 +70,7 @@ Mục tiêu: kết nối các AI đang dùng (local: Qwen 3.5, Gemma qua Ollama/
 - Đồng hồ % context, tự tóm gọn lịch sử dài (chat.autoCompactTokens) và /compact.
 - Lệnh /: /init (viết AGENTS.md), /review (git diff), /compact, /clear, /model, /help, lệnh riêng trong .ai-commands/ và ~/.ai-router/commands/.
 - ↑ / ↓ gọi lại tin nhắn trước.
+
+## v0.11.1
+- Sửa lỗi agent "fetch failed" khi model local lớn cần hơn 5 phút trước khi trả lời (context dài): gọi AI local qua node:http, không còn giới hạn thời gian của fetch.
+- Thông báo lỗi kết nối rõ hơn (server không chạy / bị ngắt, có thể do hết bộ nhớ) và tự thử lại một lần.

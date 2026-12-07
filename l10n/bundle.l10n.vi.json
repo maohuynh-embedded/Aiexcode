@@ -242,6 +242,7 @@
   "Tasks across several files count as advanced": "Tác vụ trên nhiều file được xem là nâng cao",
   "Testing {0} uses paid Claude tokens. Continue?": "Test {0} sẽ dùng token Claude (tính phí). Tiếp tục?",
   "The agent will use Claude. Each step sends the conversation again (cached input is cheaper). Start?": "Agent sẽ dùng Claude. Mỗi bước gửi lại cuộc trò chuyện (phần có cache rẻ hơn). Bắt đầu?",
+  "The local AI dropped the connection. Trying again...": "AI local bị ngắt kết nối. Đang thử lại...",
   "The local answer looks weak. Send to Claude (uses tokens)?": "Câu trả lời local có vẻ chưa tốt. Chuyển lên Claude (tốn token)?",
   "The model stopped in the middle of a tool call (output limit). Try a smaller step.": "Model dừng giữa chừng khi gọi tool (hết giới hạn output). Hãy chia nhỏ yêu cầu.",
   "Thinking": "Đang suy nghĩ",
@@ -308,6 +309,7 @@
   "{0} will always be used for local tasks.": "Luôn dùng {0} cho tác vụ local.",
   "{0}, but there is no Claude API key, so local AI is used ({1})": "{0}, nhưng chưa có API key Claude nên dùng local ({1})",
   "{0}, but you are not signed in to Claude, so local AI is used ({1})": "{0}, nhưng chưa đăng nhập Claude nên dùng local ({1})",
+  "{0}. If the model ran out of memory, lower localAiRouter.agent.localContextTokens (now {1}) or use a smaller model.": "{0}. Nếu model bị hết bộ nhớ, hãy giảm localAiRouter.agent.localContextTokens (hiện là {1}) hoặc dùng model nhỏ hơn.",
   "{0}: before ↔ after the AI change": "{0}: trước ↔ sau khi AI sửa",
   "{0}: current ↔ AI suggestion": "{0}: hiện tại ↔ đề xuất của AI",
   "{0}k context": "{0}k ngữ cảnh"

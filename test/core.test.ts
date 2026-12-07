@@ -635,3 +635,16 @@ test("compact: transcript, fallback summary, new history", () => {
   assert.equal(shouldCompact(7000, 6000, 2), false);
   assert.equal(shouldCompact(7000, 0, 6), false);
 });
+
+import { postRaw, isConnectionError } from "../src/providers/types";
+
+test("postRaw: dropped and refused connections give clear, retryable errors", async () => {
+  serve(31460, (req) => req.socket.destroy());
+  await assert.rejects(postRaw("http://127.0.0.1:31460/api/chat", {}), (e: Error) => isConnectionError(e) && /closed the connection|socket hang up/i.test(e.message));
+  await assert.rejects(postRaw("http://127.0.0.1:31461/api/chat", {}), (e: Error) => isConnectionError(e) && /nothing is running/.test(e.message));
+  const ctrl = new AbortController();
+  serve(31462, () => {});
+  const p = postRaw("http://127.0.0.1:31462/x", {}, ctrl.signal);
+  setTimeout(() => ctrl.abort(), 50);
+  await assert.rejects(p, (e: Error) => e.name === "AbortError" && !isConnectionError(e));
+});
