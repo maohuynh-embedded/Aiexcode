@@ -147,3 +147,14 @@ details.think pre { white-space: pre-wrap; max-height: 260px; overflow: auto; ma
 .uimgs { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
 .uimgs img { max-width: 120px; max-height: 90px; border-radius: 4px; }
 .notice { font-size: 11px; opacity: .7; text-align: center; margin: 6px 0; }
+/* Group 4: live command output, background jobs */
+details.tool .tout { max-height: 260px; overflow: auto; }
+.tbtns { display: flex; gap: 6px; padding: 4px 8px 6px; }
+.tbtns button, .job button { font-size: 11px; padding: 1px 8px; cursor: pointer; border: 1px solid var(--vscode-button-secondaryBackground, #8884); background: var(--vscode-button-secondaryBackground, transparent); color: var(--vscode-button-secondaryForeground, inherit); border-radius: 4px; }
+.jobs { margin: 0 0 6px; padding: 4px 8px; border: 1px solid var(--vscode-widget-border, #8884); border-radius: 6px; font-size: 11px; }
+.jobs .jtitle { opacity: .7; margin-bottom: 2px; }
+.job { display: flex; align-items: center; gap: 6px; padding: 2px 0; }
+.job code { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.job .jdot { width: 7px; height: 7px; border-radius: 50%; background: var(--vscode-testing-iconPassed, #3fb950); flex: none; }
+.job.done .jdot { background: var(--vscode-disabledForeground, #888); }
+.job .jexit { opacity: .7; }

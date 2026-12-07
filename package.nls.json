@@ -80,8 +80,12 @@
   "config.agent.maxSteps": "Most steps (model calls) in one agent run.",
   "config.agent.localModel": "Local model for agent mode (must support tools). Empty: the biggest tool-capable model.",
   "config.agent.localContextTokens": "Context window asked from the local server in agent mode (Ollama num_ctx). Bigger needs more memory.",
-  "config.agent.commandTimeoutSec": "Seconds before a command run by the agent is stopped.",
+  "config.agent.commandTimeoutSec": "Seconds a command of the agent may run before it is moved to the background (it keeps running; the agent can read its output or stop it).",
   "config.agent.openDiffOnApproval": "In Manual mode, open the diff of a file change as soon as the agent asks.",
   "config.agent.showThinking": "Let local thinking models (qwen3...) think in agent mode and show it folded. Off is faster.",
-  "config.chat.autoCompactTokens": "When the chat history passes this many tokens, older turns are summarized (by a local model when one runs) to keep the context small. 0 turns it off. Type /compact to do it now."
+  "config.chat.autoCompactTokens": "When the chat history passes this many tokens, older turns are summarized (by a local model when one runs) to keep the context small. 0 turns it off. Type /compact to do it now.",
+  "command.mcpServers": "MCP servers",
+  "config.mcp.enabled": "Offer the tools of MCP servers to the agent (Manual / Auto-run). Servers come from .vscode/mcp.json, .mcp.json and localAiRouter.mcp.servers.",
+  "config.mcp.servers": "MCP servers for the agent, same format as `.vscode/mcp.json` `servers`: `{ \"name\": { \"command\": \"npx\", \"args\": [...] } }` or `{ \"name\": { \"type\": \"http\", \"url\": \"https://...\" } }`. Each server asks once before it starts.",
+  "config.mcp.maxTools": "At most this many MCP tools are offered to the model (small local models get confused by long tool lists)."
 }

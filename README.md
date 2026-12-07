@@ -1,4 +1,4 @@
-# Local AI Router (preview 0.11.1)
+# Local AI Router (preview 0.12.0)
 
 **English** · Tiếng Việt: xem file `README.vi.md`
 
@@ -96,6 +96,12 @@ The agent needs a model that can call tools: a local one such as qwen3, qwen2.5,
 - **Custom commands:** a Markdown file in `.ai-commands/` (project) or `~/.ai-router/commands/` becomes `/file-name`. Optional front matter: `description:` and `permission: ask|plan|manual|auto`. `$ARGUMENTS` is replaced by what you type after the command.
 - **↑ / ↓** in an empty input brings back earlier messages.
 
+## Long-running commands and MCP servers
+
+- Commands the agent runs show their output **live** in the tool card, with **■ Stop** and **⇲ Run in background**. A command that runs longer than `localAiRouter.agent.commandTimeoutSec` (120 s) is moved to the background instead of being killed. The agent can also start dev servers and watchers in the background itself, read their new output (`command_output`) and stop them (`stop_command`). Running background commands are listed above the input, each with a stop button; all of them stop when the window closes.
+- **MCP servers**: the agent can use the tools of MCP servers from `.vscode/mcp.json` (VS Code format), `.mcp.json` (Claude Code / Cursor format) or the setting `localAiRouter.mcp.servers`. stdio, streamable HTTP and SSE servers work. Each server asks once before it starts. Read-only tools run without asking; in Plan mode only read-only tools are offered. Type `/mcp` or run "AI Router: MCP servers" to see their state, reconnect, or create `.vscode/mcp.json`.
+- `localAiRouter.mcp.maxTools` (60) limits how many MCP tools a model sees: small local models get confused by long tool lists.
+
 ## VS Code Chat (model picker and @router)
 
 AI Router also works inside VS Code's own Chat view (needs VS Code 1.104 or later):
@@ -105,6 +111,8 @@ AI Router also works inside VS Code's own Chat view (needs VS Code 1.104 or late
 - Token tracking, the budget, `.aiignore` and skills apply here too.
 
 ## Skills
+
+- **Skill pack:** this repository's `.ai-skills/` holds 33 short skills made for small local models (debugging, TDD, plans, review, embedded C, MISRA, RTOS, HardFault, CAN/UDS, ISO 26262, ISO/SAE 21434, ASPICE, AUTOSAR, requirements, 8D/FMEA, PDF, design and diagrams). Copy them to `~/.ai-router/skills/` to use them in every project. Sources and licenses: `.ai-skills/CREDITS.md`.
 
 Copy the skills you already use with Claude, Codex/OpenAI or ChatGPT into a folder, and every AI here (local and Claude) reads them.
 

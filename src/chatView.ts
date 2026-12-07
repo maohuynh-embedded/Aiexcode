@@ -21,6 +21,8 @@ type FromWebview =
   | { type: "mentionQuery"; q: string; seq: number }
   | { type: "dropUris"; uris: string[] }
   | { type: "openFile"; path: string }
+  | { type: "toolStop"; id: string }
+  | { type: "toolBackground"; id: string }
   | { type: "setPermission"; permission: Permission }
   | { type: "approval"; id: string; decision: Decision }
   | { type: "approvalDiff"; id: string }
@@ -65,7 +67,7 @@ const MAX_ITEM_CHARS = 20000;
 const MAX_HISTORY = 16;
 const MAX_IMAGES = 5;
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
-const BUILTINS = ["clear", "compact", "init", "review", "model", "help"] as const;
+const BUILTINS = ["clear", "compact", "init", "review", "model", "mcp", "help"] as const;
 const MAX_HISTORY_CHARS = 6000;
 
 function nonce(): string {
@@ -110,6 +112,7 @@ export class ChatView implements vscode.WebviewViewProvider, AnswerSink, AgentUI
       init: t("Study the project and write AGENTS.md for AI agents"),
       review: t("Review the uncommitted git changes"),
       model: t("Choose the model for this chat"),
+      mcp: t("Show MCP servers and their tools"),
       help: t("Show commands, @ mentions and shortcuts"),
     };
     return BUILTINS.map((name) => ({ name, description: d[name], builtin: true }));
@@ -268,7 +271,23 @@ export class ChatView implements vscode.WebviewViewProvider, AnswerSink, AgentUI
     this.session.items.push({ kind: "tool", id, name, summary });
     this.post({ type: "tool", id, name, summary });
   }
+  /** Live command output, batched so the webview is not flooded. */
+  private outBuf = new Map<string, string>();
+  private outTimer?: ReturnType<typeof setTimeout>;
+  toolOutput(id: string, chunk: string): void {
+    this.outBuf.set(id, (this.outBuf.get(id) ?? "") + chunk);
+    this.outTimer ??= setTimeout(() => this.flushOutput(), 120);
+  }
+  private flushOutput(): void {
+    this.outTimer = undefined;
+    for (const [id, text] of this.outBuf) this.post({ type: "toolOutput", id, text: text.slice(-20000) });
+    this.outBuf.clear();
+  }
   toolEnd(id: string, ok: boolean, output: string): void {
+    if (this.outTimer) {
+      clearTimeout(this.outTimer);
+      this.flushOutput();
+    }
     const it = this.session.items.find((x) => x.kind === "tool" && x.id === id) as Extract<Item, { kind: "tool" }> | undefined;
     if (it) Object.assign(it, { ok, output: output.slice(0, 4000) });
     this.post({ type: "toolEnd", id, ok, output });
@@ -356,6 +375,7 @@ export class ChatView implements vscode.WebviewViewProvider, AnswerSink, AgentUI
 
   setDeps(deps: AssistantDeps): void {
     this.deps = deps;
+    deps.shell.onJobsChanged = () => this.post({ type: "jobs", jobs: deps.shell.jobs() });
   }
 
   get mode(): Mode {
@@ -417,6 +437,10 @@ export class ChatView implements vscode.WebviewViewProvider, AnswerSink, AgentUI
       applyFileTitle: t("Show a diff, then create or update {0}"),
       run: t("Run"),
       runTitle: t("Run in the AI Router terminal (asks first)"),
+      stopCmd: t("Stop"),
+      toBackground: t("Run in background"),
+      jobsTitle: t("Background commands"),
+      jobExit: t("ended ({0})"),
       applyTitle: t("Show a diff, then write this code into the file you asked about"),
       applied: t("Applied"),
       newFile: t("New file"),
@@ -483,6 +507,12 @@ export class ChatView implements vscode.WebviewViewProvider, AnswerSink, AgentUI
         else vscode.window.showWarningMessage(t("Only files inside the open workspace can be added."));
         return;
       }
+      case "toolStop":
+        this.deps?.shell.kill(m.id);
+        return;
+      case "toolBackground":
+        this.deps?.shell.detach(m.id);
+        return;
       case "openFile": {
         const uri = resolveWorkspacePath(m.path.replace(/\/$/, ""));
         if (uri) await vscode.commands.executeCommand(m.path.endsWith("/") ? "revealInExplorer" : "vscode.open", uri);
@@ -626,6 +656,9 @@ export class ChatView implements vscode.WebviewViewProvider, AnswerSink, AgentUI
         return this.help();
       case "model":
         return this.pickModel();
+      case "mcp":
+        await vscode.commands.executeCommand("localAiRouter.mcpServers");
+        return;
       case "init":
         return this.ask(shown, INIT_PROMPT + (args ? `\n\nAlso: ${args}` : ""), mode, false, permission === "auto" ? "auto" : "manual");
       case "review": {

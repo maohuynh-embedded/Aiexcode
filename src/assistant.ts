@@ -39,6 +39,10 @@ export interface AssistantDeps {
   skills: SkillLibrary;
   /** Opens the chat panel and returns its sink. */
   sink: () => Promise<AnswerSink>;
+  /** Shell commands of the agent (live output, stop, background jobs). */
+  shell: import("./shell").ProcessManager;
+  /** Tools of the configured MCP servers. */
+  mcp?: import("./mcp").McpManager;
 }
 
 export type Mode = "auto" | "local" | "online";

@@ -1,4 +1,4 @@
-# Local AI Router (bản thử nghiệm 0.11.1)
+# Local AI Router (bản thử nghiệm 0.12.0)
 
 **Tiếng Việt** · English: see `README.md`
 
@@ -96,6 +96,12 @@ Agent cần model gọi được tool: model local như qwen3, qwen2.5, llama3.1
 - **Lệnh riêng:** file Markdown trong `.ai-commands/` (dự án) hoặc `~/.ai-router/commands/` thành lệnh `/tên-file`. Front matter tùy chọn: `description:` và `permission: ask|plan|manual|auto`. `$ARGUMENTS` được thay bằng nội dung gõ sau lệnh.
 - **↑ / ↓** khi ô nhập trống để gọi lại tin nhắn trước.
 
+## Lệnh chạy lâu và MCP server
+
+- Lệnh do agent chạy hiện output **trực tiếp** trong thẻ công cụ, kèm nút **■ Dừng** và **⇲ Chạy nền**. Lệnh chạy lâu hơn `localAiRouter.agent.commandTimeoutSec` (120 giây) được chuyển sang chạy nền thay vì bị tắt. Agent cũng tự chạy nền dev server, watcher, đọc output mới (`command_output`) và dừng chúng (`stop_command`). Các lệnh chạy nền hiện phía trên ô nhập, mỗi lệnh có nút dừng; tất cả dừng khi đóng cửa sổ.
+- **MCP server**: agent dùng được công cụ của MCP server khai báo trong `.vscode/mcp.json` (định dạng VS Code), `.mcp.json` (định dạng Claude Code / Cursor) hoặc cài đặt `localAiRouter.mcp.servers`. Hỗ trợ stdio, streamable HTTP và SSE. Mỗi server hỏi một lần trước khi chạy. Công cụ chỉ-đọc chạy không cần hỏi; ở chế độ Lập kế hoạch chỉ có công cụ chỉ-đọc. Gõ `/mcp` hoặc chạy "AI Router: MCP servers" để xem trạng thái, kết nối lại hoặc tạo `.vscode/mcp.json`.
+- `localAiRouter.mcp.maxTools` (60) giới hạn số công cụ MCP model thấy: model local nhỏ dễ rối khi danh sách dài.
+
 ## Chat của VS Code (chọn model và @router)
 
 AI Router cũng chạy trong khung Chat sẵn có của VS Code (cần VS Code 1.104 trở lên):
@@ -105,6 +111,8 @@ AI Router cũng chạy trong khung Chat sẵn có của VS Code (cần VS Code 1
 - Theo dõi token, ngân sách, `.aiignore` và skill đều áp dụng ở đây.
 
 ## Skill
+
+- **Bộ skill:** thư mục `.ai-skills/` của repo này có 33 skill ngắn viết cho model local nhỏ (debug, TDD, kế hoạch, review, C nhúng, MISRA, RTOS, HardFault, CAN/UDS, ISO 26262, ISO/SAE 21434, ASPICE, AUTOSAR, yêu cầu, 8D/FMEA, PDF, thiết kế và sơ đồ). Chép vào `~/.ai-router/skills/` để dùng cho mọi project. Nguồn và license: `.ai-skills/CREDITS.md`.
 
 Chép các skill bạn đang dùng với Claude, Codex/OpenAI hay ChatGPT vào một thư mục, mọi AI ở đây (local và Claude) đều đọc được.
 

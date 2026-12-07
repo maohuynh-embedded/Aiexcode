@@ -74,3 +74,9 @@ Mục tiêu: kết nối các AI đang dùng (local: Qwen 3.5, Gemma qua Ollama/
 ## v0.11.1
 - Sửa lỗi agent "fetch failed" khi model local lớn cần hơn 5 phút trước khi trả lời (context dài): gọi AI local qua node:http, không còn giới hạn thời gian của fetch.
 - Thông báo lỗi kết nối rõ hơn (server không chạy / bị ngắt, có thể do hết bộ nhớ) và tự thử lại một lần.
+
+## v0.12.0 (nhóm 4)
+- Output lệnh của agent hiện trực tiếp, nút Dừng / Chạy nền; lệnh quá thời gian chuyển sang chạy nền; công cụ command_output, stop_command; danh sách lệnh chạy nền trên ô nhập.
+- MCP server (stdio, streamable HTTP, SSE) từ .vscode/mcp.json, .mcp.json, localAiRouter.mcp.servers; hỏi một lần trước khi chạy; công cụ chỉ-đọc không cần hỏi; /mcp.
+- Sửa bộ chọn skill chỉ đọc 60 ký tự đầu của mô tả; giới hạn đọc file và context cho model local.
+- Bộ 33 skill trong .ai-skills/ (lập trình, nhúng, ô tô / ISO, PDF, thiết kế).

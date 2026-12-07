@@ -17,7 +17,7 @@ export interface Skill {
 /** Files that hold rules for the whole project rather than one skill. */
 const RULE_FILES = new Set(["agents.md", "claude.md", "copilot-instructions.md", ".cursorrules", "gemini.md"]);
 
-const slug = (s: string) =>
+const slug = (s: string, max = 60) =>
   s
     .normalize("NFD")
     .replace(/[̀-ͯ]/g, "")
@@ -26,7 +26,7 @@ const slug = (s: string) =>
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "")
-    .slice(0, 60) || "skill";
+    .slice(0, max) || "skill";
 
 function baseName(path: string): string {
   return path.split(/[\\/]/).pop() ?? path;
@@ -114,7 +114,8 @@ const STOP = new Set(
   "the and for with that this from into when what how are you your use using code file files skill skills cho cua cac nhung mot nay khi lam viec trong voi duoc khong toi ban hay can la va de".split(" "),
 );
 export function words(text: string): string[] {
-  return slug(text.replace(/[_./]/g, " "))
+  // No length cap here: long descriptions must match on all their words.
+  return slug(text.replace(/[_./]/g, " "), 100_000)
     .split("-")
     .filter((w) => w.length > 2 && !STOP.has(w));
 }

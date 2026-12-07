@@ -382,13 +382,38 @@ function continueAnswer() {
   codeBase = codes.length;
 }
 
-const TOOL_ICON: Record<string, string> = { list_dir: "📁", read_file: "📄", search_text: "🔎", write_file: "✏️", edit_file: "✏️", make_dir: "📁", run_command: "▶" };
-function toolCard(m: { id: string; name: string; summary: string; ok?: boolean; output?: string }): HTMLElement {
+const TOOL_ICON: Record<string, string> = {
+  list_dir: "📁", read_file: "📄", search_text: "🔎", write_file: "✏️", edit_file: "✏️", make_dir: "📁", run_command: "▶", command_output: "📜", stop_command: "■",
+};
+function toolCard(m: { id: string; name: string; summary: string; ok?: boolean; output?: string }, live = false): HTMLElement {
   const el = document.createElement("details");
-  el.className = "tool" + (m.ok === undefined ? " running" : m.ok ? " ok" : " fail");
+  el.className = "tool" + (m.ok === undefined ? (live ? " running" : "") : m.ok ? " ok" : " fail");
   el.dataset.id = m.id;
-  el.innerHTML = `<summary><span class="ticon">${TOOL_ICON[m.name] ?? "•"}</span><b>${esc(m.name)}</b> <span class="targ">${esc(m.summary)}</span><span class="tstate"></span></summary><pre class="tout">${esc(m.output ?? "")}</pre>`;
+  const mcp = m.name.startsWith("mcp__");
+  const shown = mcp ? m.name.slice(5).replace("__", " › ") : m.name;
+  const icon = mcp ? "🔌" : TOOL_ICON[m.name] ?? "•";
+  const btns =
+    live && m.name === "run_command"
+      ? `<div class="tbtns"><button data-toolstop="${esc(m.id)}">■ ${esc(S.stopCmd ?? "Stop")}</button><button data-toolbg="${esc(m.id)}">⇲ ${esc(S.toBackground ?? "Background")}</button></div>`
+      : "";
+  el.innerHTML = `<summary><span class="ticon">${icon}</span><b>${esc(shown)}</b> <span class="targ">${esc(m.summary)}</span><span class="tstate"></span></summary><pre class="tout">${esc(m.output ?? "")}</pre>${btns}`;
   return el;
+}
+
+const jobsEl = document.createElement("div");
+jobsEl.className = "jobs";
+jobsEl.hidden = true;
+document.querySelector(".composer")!.insertBefore(jobsEl, document.getElementById("box"));
+function showJobs(jobs: { id: string; command: string; running: boolean; exit?: number | null }[]) {
+  jobsEl.hidden = !jobs.length;
+  jobsEl.innerHTML = jobs.length
+    ? `<div class="jtitle">${esc(S.jobsTitle ?? "")}</div>` +
+      jobs
+        .map((j) => `<div class="job ${j.running ? "run" : "done"}"><span class="jdot"></span><code title="${esc(j.command)}">${esc(j.command)}</code>${
+          j.running ? `<button data-toolstop="${esc(j.id)}" title="${esc(S.stopCmd ?? "")}">■</button>` : `<span class="jexit">${esc((S.jobExit ?? "{0}").replace("{0}", String(j.exit ?? "?")))}</span>`
+        }</div>`)
+        .join("")
+    : "";
 }
 
 function renderModes() {
@@ -593,7 +618,9 @@ window.addEventListener("message", (e) => {
       setTitle(m.title);
       break;
     case "tool": {
-      insertCard(toolCard(m));
+      const card = toolCard(m, true);
+      if (m.name === "run_command") (card as HTMLDetailsElement).open = true;
+      insertCard(card);
       scroll();
       break;
     }
@@ -626,6 +653,7 @@ window.addEventListener("message", (e) => {
       if (el) {
         el.className = "tool " + (m.ok ? "ok" : "fail");
         (el.querySelector(".tout") as HTMLElement).textContent = m.output ?? "";
+        el.querySelector(".tbtns")?.remove();
       }
       log.querySelector(`.approval[data-id="${CSS.escape(m.id)}"]`)?.remove();
       break;
@@ -669,6 +697,19 @@ ${m.hasDiff ? `<button data-approve="diff">${esc(S.viewDiff)}</button>` : ""}<bu
     }
     case "insertText":
       insertAtCursor(m.text);
+      break;
+    case "toolOutput": {
+      const pre = log.querySelector<HTMLElement>(`details.tool[data-id="${CSS.escape(m.id)}"] .tout`);
+      if (pre) {
+        const atEnd = pre.scrollHeight - pre.scrollTop - pre.clientHeight < 30;
+        pre.textContent = ((pre.textContent ?? "") + m.text).slice(-20000);
+        if (atEnd) pre.scrollTop = pre.scrollHeight;
+        scroll();
+      }
+      break;
+    }
+    case "jobs":
+      showJobs(m.jobs ?? []);
       break;
     case "usage":
       showUsage(m.used, m.max, m.model);
@@ -751,6 +792,11 @@ document.addEventListener("click", (e) => {
   if (mention) return vscode.postMessage({ type: "openFile", path: mention.dataset.open });
   const el = (e.target as HTMLElement).closest("button") as HTMLButtonElement | null;
   if (!el) return;
+  if (el.dataset.toolstop) return vscode.postMessage({ type: "toolStop", id: el.dataset.toolstop });
+  if (el.dataset.toolbg) {
+    el.closest(".tbtns")?.remove();
+    return vscode.postMessage({ type: "toolBackground", id: el.dataset.toolbg });
+  }
   if (el.dataset.rmimg !== undefined) {
     images.splice(Number(el.dataset.rmimg), 1);
     return renderAttach();
