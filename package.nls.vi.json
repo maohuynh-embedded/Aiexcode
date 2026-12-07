@@ -80,8 +80,12 @@
   "config.agent.maxSteps": "Số bước tối đa (số lần gọi model) trong một lần chạy agent.",
   "config.agent.localModel": "Model local dùng cho agent (phải gọi được tool). Để trống: model lớn nhất gọi được tool.",
   "config.agent.localContextTokens": "Cửa sổ ngữ cảnh xin server local ở chế độ agent (num_ctx của Ollama). Càng lớn càng tốn RAM.",
-  "config.agent.commandTimeoutSec": "Số giây trước khi lệnh agent chạy bị dừng.",
+  "config.agent.commandTimeoutSec": "Số giây một lệnh của agent được chạy trước khi chuyển sang chạy nền (lệnh vẫn chạy; agent có thể đọc output hoặc dừng nó).",
   "config.agent.openDiffOnApproval": "Ở chế độ Manual, mở diff thay đổi file ngay khi agent hỏi.",
   "config.agent.showThinking": "Cho model local biết suy nghĩ (qwen3...) suy nghĩ ở chế độ agent và hiện phần suy nghĩ thu gọn. Tắt thì nhanh hơn.",
-  "config.chat.autoCompactTokens": "Khi lịch sử chat vượt quá số token này, các lượt cũ được tóm tắt (bằng AI local nếu đang chạy) để giữ context nhỏ. 0 để tắt. Gõ /compact để tóm tắt ngay."
+  "config.chat.autoCompactTokens": "Khi lịch sử chat vượt quá số token này, các lượt cũ được tóm tắt (bằng AI local nếu đang chạy) để giữ context nhỏ. 0 để tắt. Gõ /compact để tóm tắt ngay.",
+  "command.mcpServers": "MCP servers",
+  "config.mcp.enabled": "Cho agent dùng công cụ của các MCP server (chế độ Duyệt từng bước / Tự làm). Server lấy từ .vscode/mcp.json, .mcp.json và localAiRouter.mcp.servers.",
+  "config.mcp.servers": "Các MCP server cho agent, cùng định dạng `servers` của `.vscode/mcp.json`: `{ \"tên\": { \"command\": \"npx\", \"args\": [...] } }` hoặc `{ \"tên\": { \"type\": \"http\", \"url\": \"https://...\" } }`. Mỗi server hỏi một lần trước khi chạy.",
+  "config.mcp.maxTools": "Số công cụ MCP tối đa đưa cho model (model local nhỏ dễ rối khi danh sách công cụ dài)."
 }

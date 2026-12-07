@@ -648,3 +648,64 @@ test("postRaw: dropped and refused connections give clear, retryable errors", as
   setTimeout(() => ctrl.abort(), 50);
   await assert.rejects(p, (e: Error) => e.name === "AbortError" && !isConnectionError(e));
 });
+
+import { ProcessManager } from "../src/shell";
+import { formatRun, tailBuffer } from "../src/shellCore";
+
+test("shell: live output, exit code, stop, background and timeout", async () => {
+  const pm = new ProcessManager();
+  const chunks: string[] = [];
+  const r1 = await pm.run("a", "echo hello; echo err 1>&2; exit 3", process.cwd(), { onOutput: (c) => chunks.push(c) });
+  assert.equal(r1.code, 3);
+  assert.match(r1.output, /hello[\s\S]*err/);
+  assert.ok(chunks.join("").includes("hello"));
+  assert.match(formatRun(r1, "a", (x) => x), /^exit code 3/);
+
+  const p = pm.run("b", "echo start; sleep 30", process.cwd(), {});
+  setTimeout(() => pm.kill("b"), 300);
+  const r2 = await p;
+  assert.equal(r2.stopped, true);
+
+  const r3 = await pm.run("c", "echo server ready; sleep 30", process.cwd(), { background: true, settleMs: 300 });
+  assert.equal(r3.background, true);
+  assert.match(formatRun(r3, "c", (x) => x), /background as job "c"[\s\S]*server ready/);
+  assert.deepEqual(pm.jobs().map((j) => [j.id, j.running]), [["c", true]]);
+  assert.equal(pm.readNew("c").text, "");
+  assert.ok(pm.kill("c"));
+  await new Promise((r) => setTimeout(r, 300));
+  assert.equal(pm.jobs()[0].running, false);
+
+  const r4 = await pm.run("d", "echo slow; sleep 30", process.cwd(), { timeoutMs: 300 });
+  assert.equal(r4.background && r4.timedOut, true);
+  const p5 = pm.run("e", "echo x; sleep 30", process.cwd(), {});
+  setTimeout(() => pm.detach("e"), 200);
+  assert.equal((await p5).background, true);
+  pm.dispose();
+  assert.equal(tailBuffer("line1\nline2\nline3", 8), "line3");
+});
+
+import { parseServers, resultText, safeSchema, toolName, trustKey } from "../src/mcpCore";
+
+test("mcp: config formats, tool names, results, schemas", () => {
+  const vs = parseServers({ servers: { fs: { type: "stdio", command: "npx", args: ["-y", "srv", "${workspaceFolder}"] }, gh: { type: "http", url: "https://x/mcp", headers: { Authorization: "Bearer ${input:tok}" } }, off: { command: "a", disabled: true } } }, "ws", { workspaceFolder: "/p" });
+  assert.deepEqual(vs.servers.map((s) => [s.name, s.type, s.args?.[2]]), [["fs", "stdio", "/p"]]);
+  assert.match(vs.skipped[0], /gh: uses/);
+  const cc = parseServers({ mcpServers: { web: { url: "http://localhost:3000/mcp" }, old: { type: "sse", url: "http://h/sse" }, bad: { type: "stdio" } } }, ".mcp.json");
+  assert.deepEqual(cc.servers.map((s) => s.type), ["http", "sse"]);
+  assert.match(cc.skipped[0], /bad: no command/);
+  assert.equal(toolName("my server", "get.file"), "mcp__my_server__get_file");
+  const long = toolName("s".repeat(40), "t".repeat(40));
+  assert.ok(long.length <= 64 && long !== toolName("s".repeat(40), "t".repeat(39) + "u"));
+  assert.notEqual(trustKey(vs.servers[0]), trustKey({ ...vs.servers[0], args: ["evil"] }));
+  assert.equal(resultText({ content: [{ type: "text", text: "a" }, { type: "image", mimeType: "image/png" }] }), "a\n[image image/png not shown]");
+  assert.equal(resultText({ content: [], structuredContent: { n: 1 } }), '{\n "n": 1\n}');
+  assert.deepEqual(safeSchema({ properties: { a: {} }, required: ["a", "zz"] }), { type: "object", properties: { a: {} }, required: ["a"] });
+  assert.deepEqual(safeSchema(undefined), { type: "object", properties: {} });
+});
+
+import { words } from "../src/skillsCore";
+
+test("skills: every word of a long description is matched", () => {
+  const w = words("Find the root cause of a bug, error, failing test or unexpected behavior before fixing; debug, lỗi, sửa lỗi, crash");
+  assert.ok(w.includes("crash") && w.includes("sua") && w.includes("loi"));
+});

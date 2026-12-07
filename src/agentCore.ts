@@ -78,8 +78,23 @@ export const TOOLS: ToolSpec[] = [
   },
   {
     name: "run_command",
-    description: "Run a non-interactive shell command in the project root (build, test, git status, mkdir...). Returns exit code and output.",
-    parameters: { type: "object", properties: { command: { type: "string" } }, required: ["command"] },
+    description:
+      "Run a non-interactive shell command in the project root (build, test, git status, mkdir...). Returns exit code and output. Set background to true for commands that keep running (dev servers, watchers): it returns after a few seconds with a job_id.",
+    parameters: {
+      type: "object",
+      properties: { command: { type: "string" }, background: { type: "boolean", description: "Keep it running in the background (servers, watchers)." } },
+      required: ["command"],
+    },
+  },
+  {
+    name: "command_output",
+    description: "Read the new output of a background command, and whether it is still running.",
+    parameters: { type: "object", properties: { job_id: { type: "string" } }, required: ["job_id"] },
+  },
+  {
+    name: "stop_command",
+    description: "Stop a background command.",
+    parameters: { type: "object", properties: { job_id: { type: "string" } }, required: ["job_id"] },
   },
 ];
 
@@ -124,7 +139,7 @@ export function isRiskyCommand(cmd: string): boolean {
 
 /** Whether a tool call needs the user's approval. `always` holds the tools the user allowed for the rest of the chat. */
 export function needsApproval(perm: Permission, tool: string, args: Record<string, unknown>, always: Set<string>): boolean {
-  if (READ_TOOLS.has(tool)) return false;
+  if (READ_TOOLS.has(tool) || tool === "command_output" || tool === "stop_command") return false;
   if (tool === "run_command" && isRiskyCommand(String(args.command ?? ""))) return true;
   if (perm === "auto") return false;
   return !always.has(tool);
@@ -176,7 +191,13 @@ export function trimHistory(messages: AgentMessage[], maxChars: number, keep = 4
   for (const i of toolIdx.slice(0, Math.max(0, toolIdx.length - keep))) {
     const m = out[i] as Extract<AgentMessage, { role: "tool" }>;
     if (m.content.length > 300) out[i] = { ...m, content: m.content.slice(0, 200) + "\n...[old output trimmed]" };
+    if (out.reduce((n, x) => n + x.content.length, 0) <= maxChars) return out;
+  }
+  // Still too big (a few huge recent outputs): keep the start and end of each, newest last.
+  for (const i of toolIdx) {
     if (out.reduce((n, x) => n + x.content.length, 0) <= maxChars) break;
+    const m = out[i] as Extract<AgentMessage, { role: "tool" }>;
+    if (m.content.length > 4000) out[i] = { ...m, content: clip(m.content, 4000) };
   }
   return out;
 }
@@ -194,7 +215,10 @@ export function describeCall(tool: string, args: Record<string, unknown>): strin
     case "write_file":
       return `${p} (${String(args.content ?? "").split("\n").length} lines)`;
     case "run_command":
-      return String(args.command ?? "");
+      return String(args.command ?? "") + (args.background === true ? "  (background)" : "");
+    case "command_output":
+    case "stop_command":
+      return String(args.job_id ?? "");
     case "todo_write":
       return `${parseTodos(args.todos).filter((x) => x.status === "done").length}/${parseTodos(args.todos).length}`;
     default:

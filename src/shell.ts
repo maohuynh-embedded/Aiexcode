@@ -80,38 +80,18 @@ export class ProcessManager {
         if (done) return;
         done = true;
         clearTimeout(timer);
+        entry.release = undefined;
         resolve(r);
       };
-      entry.release = (why) => {
-        if (why === "background") {
-          job.background = true;
-          job.read = job.output.length;
-          this.onJobsChanged?.();
-          finish({ code: null, output: job.output, background: true });
-        } else finish({ code: null, output: job.output, stopped: true });
+      const toBackground = (timedOut: boolean) => {
+        job.background = true;
+        job.read = job.output.length;
+        this.onJobsChanged?.();
+        finish({ code: null, output: job.output, background: true, timedOut });
       };
-      const timer = setTimeout(
-        () => {
-          if (opts.background) entry.release?.("background");
-          else {
-            entry.release?.("background");
-            done = true;
-          }
-        },
-        opts.background ? (opts.settleMs ?? 4000) : (opts.timeoutMs ?? 120_000),
-      );
-      if (!opts.background && opts.timeoutMs) {
-        // mark timed out on the result given by release
-        const orig = entry.release;
-        entry.release = (why) => {
-          if (why === "background" && !done) {
-            job.background = true;
-            job.read = job.output.length;
-            this.onJobsChanged?.();
-            finish({ code: null, output: job.output, background: true, timedOut: true });
-          } else orig?.(why);
-        };
-      }
+      entry.release = (why) => (why === "background" ? toBackground(false) : finish({ code: null, output: job.output, stopped: true }));
+      // A background start returns after a short settle time; a foreground command that runs too long is moved to the background.
+      const timer = setTimeout(() => toBackground(!opts.background), opts.background ? (opts.settleMs ?? 4000) : (opts.timeoutMs ?? 120_000));
       opts.signal?.addEventListener("abort", () => {
         if (!job.background) this.kill(id);
       });

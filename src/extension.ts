@@ -1,6 +1,8 @@
 import * as vscode from "vscode";
 import { answerLang, ask, AssistantDeps, prices } from "./assistant";
 import { ChatView } from "./chatView";
+import { ProcessManager } from "./shell";
+import { McpManager } from "./mcp";
 import { registerProposalProvider } from "./apply";
 import { setTranslator, t } from "./i18n";
 import { DEFAULT_PATTERNS, parseIgnoreFile } from "./privacy";
@@ -114,7 +116,10 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
   );
   void skills.reload();
-  const deps: AssistantDeps = { claude, usage, log, locals: localCandidates, ignorePatterns, skills, sink: () => chatView.reveal() };
+  const shell = new ProcessManager();
+  const mcp = new McpManager(context, log);
+  context.subscriptions.push(shell, mcp);
+  const deps: AssistantDeps = { claude, usage, log, locals: localCandidates, ignorePatterns, skills, sink: () => chatView.reveal(), shell, mcp };
   chatView.setDeps(deps);
 
   // VS Code's own Chat: models in the model picker, and the @router participant.
@@ -204,6 +209,7 @@ export function activate(context: vscode.ExtensionContext): void {
   context.subscriptions.push(
     vscode.commands.registerCommand("localAiRouter.refresh", refresh),
     vscode.commands.registerCommand("localAiRouter.openChat", () => chatView.reveal()),
+    vscode.commands.registerCommand("localAiRouter.mcpServers", () => mcp.showStatus()),
     vscode.commands.registerCommand("localAiRouter.showSkills", () => skills.show()),
     vscode.commands.registerCommand("localAiRouter.openSkillsFolder", () => skills.openFolder()),
     vscode.commands.registerCommand("localAiRouter.reloadSkills", async () => {

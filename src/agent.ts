@@ -1,5 +1,4 @@
 // Agent mode: the AI reads and changes files and runs commands in the workspace, like Claude Code.
-import { exec } from "child_process";
 import * as os from "os";
 import * as vscode from "vscode";
 import { previewDiff, resolveWorkspacePath, writeFileWithDiff } from "./apply";
@@ -13,6 +12,7 @@ import { AgentMessage, ChatMessage, estimateTokens, isConnectionError, Provider 
 import { LocalCandidate } from "./router";
 import { renderSkills, Skill } from "./skillsCore";
 import { fmtTokens } from "./usage";
+import { formatRun } from "./shellCore";
 
 export type Decision = "allow" | "always" | "deny";
 
@@ -26,6 +26,8 @@ export interface AgentUI {
   remember(uri: vscode.Uri): Promise<void>;
   /** The agent's task list changed. */
   todo(items: Todo[]): void;
+  /** Live output of a running command. */
+  toolOutput?(id: string, chunk: string): void;
 }
 
 export interface AgentRequest {
@@ -74,20 +76,6 @@ function systemPrompt(root: string, lang: string, plan: boolean): string {
     "If a tool fails, read the error and try another way. When the task is done, reply with a short summary of what you changed and how to check it.",
     lang === "vi" ? "Write your replies in Vietnamese." : "Write your replies in English.",
   ].join("\n");
-}
-
-function runShell(command: string, cwd: string, signal: AbortSignal): Promise<{ code: number; out: string }> {
-  return new Promise((resolve) => {
-    const child = exec(
-      command,
-      { cwd, timeout: cfg().get<number>("agent.commandTimeoutSec", 120) * 1000, maxBuffer: 4 * 1024 * 1024, env: { ...process.env, CI: "1" } },
-      (err, stdout, stderr) => {
-        const raw = err ? (err as { code?: unknown }).code : 0;
-        resolve({ code: typeof raw === "number" ? raw : err ? 1 : 0, out: (stdout + (stderr ? `\n${stderr}` : "")).trim() });
-      },
-    );
-    signal.addEventListener("abort", () => child.kill());
-  });
 }
 
 const dec = new TextDecoder();
@@ -149,7 +137,8 @@ export async function runAgent(deps: AssistantDeps, sink: AnswerSink, ui: AgentU
   const skills = renderSkills(req.skills, cfg().get<number>(online ? "skills.maxTokensOnline" : "skills.maxTokensLocal", online ? 6000 : 1500));
   const plan = req.permission === "plan";
   const system = systemPrompt(root.uri.fsPath, answerLang(), plan) + (skills ? `\n\n${skills}` : "");
-  const tools = toolsFor(req.permission);
+  const mcpTools = deps.mcp ? await deps.mcp.tools(req.permission === "plan", (m) => sink.status(m)) : [];
+  const tools = [...toolsFor(req.permission), ...mcpTools];
   let user = req.context ? `${req.question}\n\n${req.context}` : req.question;
   if (online && findSecrets(user).length) user = redactSecrets(user);
   let messages: AgentMessage[] = [
@@ -171,11 +160,12 @@ export async function runAgent(deps: AssistantDeps, sink: AnswerSink, ui: AgentU
   const isPrivate = (uri: vscode.Uri) => isIgnored(relOf(uri), ignore);
 
   // 2. One tool call.
-  const runTool = async (name: string, args: Record<string, unknown>): Promise<{ ok: boolean; out: string }> => {
+  const runTool = async (name: string, args: Record<string, unknown>, callId: string): Promise<{ ok: boolean; out: string }> => {
+    if (deps.mcp?.has(name)) return deps.mcp.call(name, args, signal);
     const bad = checkArgs(name, args);
     if (bad) return { ok: false, out: bad };
     const path = String(args.path ?? ".");
-    const uri = name === "run_command" || name === "search_text" ? root.uri : resolveWorkspacePath(path);
+    const uri = name === "run_command" || name === "search_text" || name === "command_output" || name === "stop_command" ? root.uri : resolveWorkspacePath(path);
     if (!uri) return { ok: false, out: t("{0} is outside the open workspace.", path) };
     if (online && name === "read_file" && isPrivate(uri)) {
       return { ok: false, out: t("{0} is listed in .aiignore and is never sent to Claude.", relOf(uri)) };
@@ -196,7 +186,11 @@ export async function runAgent(deps: AssistantDeps, sink: AnswerSink, ui: AgentU
         const from = Math.max(1, Number(args.start_line ?? 1));
         const to = Math.min(lines.length, Number(args.end_line ?? lines.length));
         const body = lines.slice(from - 1, to).map((l, i) => `${String(from + i).padStart(4)}  ${l}`).join("\n");
-        return { ok: true, out: clip(body, 40000) + (to < lines.length ? `\n[${lines.length} lines in total]` : "") };
+        // Local models get smaller slices so a few reads do not fill their context.
+        const cap = online ? 40000 : Math.min(40000, Math.max(6000, ctxTokens));
+        const shown = clip(body, cap);
+        const note = shown.length < body.length ? `\n[cut: read a smaller range with start_line/end_line]` : "";
+        return { ok: true, out: shown + note + (to < lines.length ? `\n[${lines.length} lines in total]` : "") };
       }
       case "search_text": {
         const q = String(args.query).toLowerCase();
@@ -248,9 +242,24 @@ export async function runAgent(deps: AssistantDeps, sink: AnswerSink, ui: AgentU
         return { ok, out: ok ? `Edited ${relOf(uri)}` : "Edit failed" };
       }
       case "run_command": {
-        const r = await runShell(String(args.command), root.uri.fsPath, signal);
-        return { ok: r.code === 0, out: `exit code ${r.code}\n${clip(r.out)}` };
+        const r = await deps.shell.run(callId, String(args.command), root.uri.fsPath, {
+          signal,
+          background: args.background === true,
+          timeoutMs: cfg().get<number>("agent.commandTimeoutSec", 120) * 1000,
+          onOutput: ui.toolOutput ? (c) => ui.toolOutput!(callId, c) : undefined,
+        });
+        return { ok: r.code === 0 || Boolean(r.background), out: formatRun(r, callId, (x) => clip(x)) };
       }
+      case "command_output": {
+        const r = deps.shell.readNew(String(args.job_id));
+        if (!r.job) return { ok: false, out: `No job "${String(args.job_id)}".` };
+        const state = r.running ? "still running" : `ended with exit code ${r.job.exit ?? "?"}`;
+        return { ok: true, out: `Job ${r.job.id} (${r.job.command}) is ${state}.\nNew output:\n${clip(r.text.trim()) || "(none)"}` };
+      }
+      case "stop_command":
+        return deps.shell.kill(String(args.job_id))
+          ? { ok: true, out: `Stopped job ${String(args.job_id)}.` }
+          : { ok: false, out: `Job "${String(args.job_id)}" is not running.` };
     }
     return { ok: false, out: `Unknown tool ${name}` };
   };
@@ -275,7 +284,8 @@ export async function runAgent(deps: AssistantDeps, sink: AnswerSink, ui: AgentU
   try {
     for (let step = 1; step <= maxSteps; step++) {
       if (signal.aborted) break;
-      messages = trimHistory(messages, ctxTokens * 3);
+      // Room for the answer (8k) and the tool list; ~3 chars per token for code.
+      messages = trimHistory(messages, online ? ctxTokens * 3 : Math.max(8000, (ctxTokens - 8192 - 2500) * 3));
       if (online) {
         const est = estimateTokens(messages.map((m) => m.content).join("\n")) + 2000;
         if (!(await checkBudget(est, deps))) {
@@ -330,12 +340,13 @@ export async function runAgent(deps: AssistantDeps, sink: AnswerSink, ui: AgentU
       messages.push({ role: "assistant", content: res.text, toolCalls: res.toolCalls, raw: res.raw });
 
       for (const call of res.toolCalls) {
-        const summary = describeCall(call.name, call.args);
+        const isMcp = deps.mcp?.has(call.name) ?? false;
+        const summary = isMcp ? clip(JSON.stringify(call.args), 160) : describeCall(call.name, call.args);
         if (call.name !== "todo_write") ui.toolStart(call.id, call.name, summary);
         let result: { ok: boolean; out: string };
-        const run = () => runTool(call.name, call.args).catch((err) => ({ ok: false, out: err instanceof Error ? err.message : String(err) }));
+        const run = () => runTool(call.name, call.args, call.id).catch((err) => ({ ok: false, out: err instanceof Error ? err.message : String(err) }));
         if (signal.aborted) result = { ok: false, out: "Stopped by the user" };
-        else if (needsApproval(req.permission, call.name, call.args, req.always)) {
+        else if (needsApproval(req.permission, call.name, call.args, req.always) && !(isMcp && deps.mcp!.isReadOnly(call.name))) {
           const diff = await proposed(call.name, call.args);
           const decision = await ui.approve(call.id, t("Allow {0}?", call.name), summary, diff ? () => previewDiff(diff.uri, diff.text) : undefined);
           if (decision === "always") req.always.add(call.name);
