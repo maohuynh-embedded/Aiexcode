@@ -35,3 +35,7 @@ Mục tiêu: kết nối các AI đang dùng (local: Qwen 3.5, Gemma qua Ollama/
 - Gợi ý code inline bằng model local (FIM) / Inline code suggestions from a local model.
 - Phát hiện máy chưa có AI local, gợi ý cài Ollama/LM Studio và tải model theo RAM / Local AI setup guidance.
 - Còn lại của bước 3: refactor có xem diff, panel phân tích.
+
+## v0.5.0
+- Khung chat ở thanh bên giống Copilot Chat: streaming markdown, chế độ Tự động/Local/Claude, nhớ hội thoại / Sidebar chat.
+- Nút Áp dụng: xem diff rồi Chấp nhận/Bỏ, ghi thẳng vào file / Apply with diff preview.

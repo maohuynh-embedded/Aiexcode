@@ -1,0 +1,243 @@
+import * as vscode from "vscode";
+import { answerLang, AnswerSink, AssistantDeps, gather, Mode, runJob } from "./assistant";
+import { t } from "./i18n";
+import { ChatMessage } from "./providers/types";
+import { systemPrompt } from "./router";
+import { applyWithDiff, ApplyTarget } from "./apply";
+
+type FromWebview =
+  | { type: "ready" }
+  | { type: "send"; text: string; mode: Mode; includeContext: boolean }
+  | { type: "stop" }
+  | { type: "newChat" }
+  | { type: "copy"; code: string }
+  | { type: "insert"; code: string }
+  | { type: "replace"; code: string }
+  | { type: "apply"; code: string; answer: number }
+  | { type: "newFile"; code: string; lang: string }
+  | { type: "command"; id: string }
+  | { type: "setMode"; mode: Mode };
+
+const MAX_HISTORY = 8;
+const MAX_HISTORY_CHARS = 6000;
+
+function nonce(): string {
+  let s = "";
+  const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+  for (let i = 0; i < 32; i++) s += chars.charAt(Math.floor(Math.random() * chars.length));
+  return s;
+}
+
+/** Sidebar chat, like Copilot Chat: conversation, streamed markdown, code-block actions. */
+export class ChatView implements vscode.WebviewViewProvider, AnswerSink {
+  static readonly id = "localAiRouter.chat";
+  private view?: vscode.WebviewView;
+  private ready = false;
+  private queue: unknown[] = [];
+  private waiters: (() => void)[] = [];
+  private history: ChatMessage[] = [];
+  private current?: { ctrl: AbortController; text: string };
+  private busy = false;
+  private deps?: AssistantDeps;
+  /** Apply target of the last user turn, and of each answer by id. */
+  private pendingTarget?: ApplyTarget;
+  private targets = new Map<number, ApplyTarget>();
+  private nextAnswer = 1;
+
+  constructor(private readonly ctx: vscode.ExtensionContext) {
+    const update = () => this.post({ type: "context", label: gather(false)?.label ?? "" });
+    ctx.subscriptions.push(
+      vscode.window.onDidChangeActiveTextEditor(update),
+      vscode.window.onDidChangeTextEditorSelection((e) => {
+        if (e.textEditor.document.uri.scheme !== "output") update();
+      }),
+    );
+  }
+
+  setDeps(deps: AssistantDeps): void {
+    this.deps = deps;
+  }
+
+  get mode(): Mode {
+    return this.ctx.globalState.get<Mode>("localAiRouter.chatMode", "auto");
+  }
+
+  resolveWebviewView(view: vscode.WebviewView): void {
+    this.view = view;
+    this.ready = false;
+    const media = vscode.Uri.joinPath(this.ctx.extensionUri, "media");
+    view.webview.options = { enableScripts: true, localResourceRoots: [media] };
+    const n = nonce();
+    const script = view.webview.asWebviewUri(vscode.Uri.joinPath(media, "chat.js"));
+    const style = view.webview.asWebviewUri(vscode.Uri.joinPath(media, "chat.css"));
+    const csp = `default-src 'none'; style-src ${view.webview.cspSource}; img-src ${view.webview.cspSource} data:; script-src 'nonce-${n}';`;
+    view.webview.html = `<!DOCTYPE html><html lang="${answerLang()}"><head><meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="${csp}">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link href="${style}" rel="stylesheet"></head>
+<body><div id="app"></div><script nonce="${n}" src="${script}"></script></body></html>`;
+    view.webview.onDidReceiveMessage((m: FromWebview) => this.onMessage(m));
+    view.onDidDispose(() => {
+      this.view = undefined;
+      this.ready = false;
+    });
+  }
+
+  private strings(): Record<string, string> {
+    return {
+      placeholder: t("Ask about your code... (Enter to send, Shift+Enter for a new line)"),
+      send: t("Send"),
+      stop: t("Stop"),
+      newChat: t("New chat"),
+      auto: t("Auto"),
+      local: t("Local"),
+      online: "Claude",
+      modeTitle: t("Auto: local first, Claude for advanced tasks. Local: never uses Claude. Claude: always online."),
+      includeContext: t("Include"),
+      noContext: t("No file open"),
+      copy: t("Copy"),
+      copied: t("Copied"),
+      insert: t("Insert"),
+      replace: t("Replace selection"),
+      apply: t("Apply"),
+      applyTitle: t("Show a diff, then write this code into the file you asked about"),
+      applied: t("Applied"),
+      newFile: t("New file"),
+      you: t("You"),
+      welcomeTitle: t("AI Router chat"),
+      welcomeText: t("Local AI answers first, so most questions cost no tokens. Claude is used for advanced tasks, after asking you."),
+      explain: t("Explain code"),
+      tests: t("Generate tests"),
+      analyze: t("Analyze problems / bugs"),
+      refactor: t("Refactor"),
+      thinking: t("Working..."),
+    };
+  }
+
+  private async onMessage(m: FromWebview): Promise<void> {
+    switch (m.type) {
+      case "ready":
+        this.ready = true;
+        this.view?.webview.postMessage({ type: "init", strings: this.strings(), mode: this.mode, context: gather(false)?.label ?? "" });
+        for (const q of this.queue.splice(0)) this.view?.webview.postMessage(q);
+        this.waiters.splice(0).forEach((w) => w());
+        return;
+      case "send":
+        return this.send(m.text, m.mode, m.includeContext);
+      case "stop":
+        this.current?.ctrl.abort();
+        return;
+      case "newChat":
+        this.current?.ctrl.abort();
+        this.history = [];
+        this.targets.clear();
+        this.post({ type: "clear" });
+        return;
+      case "setMode":
+        await this.ctx.globalState.update("localAiRouter.chatMode", m.mode);
+        return;
+      case "copy":
+        await vscode.env.clipboard.writeText(m.code);
+        return;
+      case "insert":
+      case "replace": {
+        const editor = vscode.window.visibleTextEditors.find((e) => e.document.uri.scheme !== "output") ?? vscode.window.activeTextEditor;
+        if (!editor) {
+          vscode.window.showWarningMessage(t("Open a file first."));
+          return;
+        }
+        await editor.edit((b) => {
+          if (m.type === "replace" && !editor.selection.isEmpty) b.replace(editor.selection, m.code);
+          else b.insert(editor.selection.active, m.code);
+        });
+        await vscode.window.showTextDocument(editor.document, editor.viewColumn);
+        return;
+      }
+      case "apply": {
+        const target = this.targets.get(m.answer);
+        if (!target) {
+          vscode.window.showWarningMessage(t("This answer is not linked to a file. Use Insert or Replace selection."));
+          return;
+        }
+        const ok = await applyWithDiff(target, m.code);
+        this.post({ type: "applied", answer: m.answer, ok });
+        return;
+      }
+      case "newFile": {
+        const doc = await vscode.workspace.openTextDocument({ content: m.code, language: m.lang || undefined });
+        await vscode.window.showTextDocument(doc);
+        return;
+      }
+      case "command":
+        if (/^localAiRouter\.[a-zA-Z]+$/.test(m.id)) await vscode.commands.executeCommand(m.id);
+        return;
+    }
+  }
+
+  private async send(text: string, mode: Mode, includeContext: boolean): Promise<void> {
+    if (!this.deps || this.busy || !text.trim()) return;
+    const g = includeContext ? gather(false) : undefined;
+    this.user(text, g?.label, g?.target);
+    const job = {
+      kind: "custom" as const,
+      system: systemPrompt(answerLang(), g?.language),
+      question: text,
+      context: g?.context ?? "",
+      history: this.history.slice(-MAX_HISTORY),
+    };
+    this.busy = true;
+    try {
+      const answer = await runJob(this.deps, this, job, { mode, files: g?.files ?? [], multiFile: false });
+      const userTurn = (g ? `${text}\n\n${g.context}` : text).slice(0, MAX_HISTORY_CHARS);
+      if (answer) this.history.push({ role: "user", content: userTurn }, { role: "assistant", content: answer.slice(0, MAX_HISTORY_CHARS) });
+    } finally {
+      this.busy = false;
+      this.post({ type: "idle" });
+    }
+  }
+
+  /** Shows the chat panel and waits until it can receive messages. */
+  async reveal(): Promise<AnswerSink> {
+    await vscode.commands.executeCommand(`${ChatView.id}.focus`);
+    if (!this.ready) {
+      await new Promise<void>((resolve) => {
+        this.waiters.push(resolve);
+        setTimeout(resolve, 3000);
+      });
+    }
+    return this;
+  }
+
+  private post(msg: unknown): void {
+    if (this.view && this.ready) void this.view.webview.postMessage(msg);
+    else this.queue.push(msg);
+  }
+
+  // ── AnswerSink ──
+  user(text: string, contextLabel?: string, target?: ApplyTarget): void {
+    this.pendingTarget = target;
+    this.post({ type: "user", text, context: contextLabel });
+  }
+  begin(meta: { location: "local" | "online"; model: string; reason?: string }): AbortSignal {
+    this.current = { ctrl: new AbortController(), text: "" };
+    const id = this.nextAnswer++;
+    if (this.pendingTarget) this.targets.set(id, this.pendingTarget);
+    this.post({ type: "begin", ...meta, id, canApply: Boolean(this.pendingTarget) });
+    return this.current.ctrl.signal;
+  }
+  append(text: string): void {
+    if (this.current) this.current.text += text;
+    this.post({ type: "delta", text });
+  }
+  end(note: string): void {
+    this.post({ type: "end", note });
+    this.current = undefined;
+  }
+  fail(message: string): void {
+    this.post({ type: "fail", message });
+    this.current = undefined;
+  }
+  status(text: string): void {
+    this.post({ type: "status", text });
+  }
+}

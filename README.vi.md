@@ -1,4 +1,4 @@
-# Local AI Router (bản thử nghiệm 0.4.2)
+# Local AI Router (bản thử nghiệm 0.5.0)
 
 **Tiếng Việt** · English: see `README.md`
 
@@ -47,8 +47,20 @@ Bôi đen một hàm rồi chạy **AI Router: Sinh test** (có trong menu chu�
 - **Ctrl+Shift+O** trên macOS (Windows/Linux: Ctrl+Alt+Shift+A): hỏi thẳng Claude.
 - **Ctrl+Shift+T** trên macOS (Windows/Linux: Ctrl+Alt+T): sinh test.
 - Đổi phím tắt trong Keyboard Shortcuts (Cmd+K Cmd+S), tìm "AI Router".
-- Câu trả lời hiện dần (streaming) trong Output → "AI Router: Trả lời". Bấm **Cancel** trên thông báo để dừng.
+- Câu trả lời hiện trong khung **Chat** (xem bên dưới).
 - Lý do mỗi lần chọn local hay online được ghi ở Output → "AI Router".
+
+## Khung chat
+Bấm biểu tượng **AI Router** ở thanh bên → **Chat** (hoặc **Ctrl+Shift+I** trên macOS, Ctrl+Alt+I trên máy khác). Dùng giống Copilot Chat:
+- Gõ câu hỏi; câu trả lời hiện dần với markdown và code. **Dừng** để huỷ.
+- Ô 📎 đính kèm file hoặc đoạn code đang chọn. Hội thoại được nhớ cho tới khi bấm **Chat mới**.
+- Chế độ: **Tự động** (ưu tiên local, Claude cho tác vụ nâng cao), **Local** (không bao giờ dùng Claude), **Claude** (luôn online).
+- Mỗi câu trả lời ghi rõ chạy local hay Claude, model nào, vì sao, thời gian / token / chi phí.
+- Các lệnh trong editor (Giải thích, Sinh test, Refactor...) cũng trả lời trong khung chat.
+
+### Áp dụng thay đổi
+Mỗi khối code có nút: **✓ Áp dụng**, Copy, Chèn, Thay đoạn chọn, File mới.
+**Áp dụng** (khi câu hỏi gắn với một file hoặc đoạn chọn) mở diff giữa code hiện tại và bản của AI; bấm **Chấp nhận** để ghi vào file, hoặc **Bỏ**. Giữ nguyên thụt lề, và đoạn vừa đổi được bôi đen sẵn để Cmd+Z nếu cần.
 
 ## Bộ định tuyến chọn AI thế nào
 1. File khớp `.aiignore` → **chỉ local**, kể cả khi bạn chọn hỏi online.
@@ -93,7 +105,7 @@ Lệnh **AI Router: Tạo / mở file .aiignore** tạo file mẫu ở gốc wor
 ## Build và test
 ```
 npm install
-npm test          # 28 test với server giả lập Ollama, LM Studio, Claude
+npm test          # 30 test với server giả lập Ollama, LM Studio, Claude
 npm run package   # tạo file .vsix
 ```
 Chạy thử: mở thư mục trong VS Code, `npm run build`, bấm F5, chọn "VS Code Extension Development".

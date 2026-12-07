@@ -1,5 +1,7 @@
 import * as vscode from "vscode";
-import { answerLang, ask, prices } from "./assistant";
+import { answerLang, ask, AssistantDeps, prices } from "./assistant";
+import { ChatView } from "./chatView";
+import { registerProposalProvider } from "./apply";
 import { setTranslator, t } from "./i18n";
 import { DEFAULT_PATTERNS, parseIgnoreFile } from "./privacy";
 import { benchmark, describe, inspect, ModelProfile } from "./profiler";
@@ -18,7 +20,8 @@ const PROFILES_KEY = "localAiRouter.profiles";
 export function activate(context: vscode.ExtensionContext): void {
   setTranslator(vscode.l10n.t);
   const log = vscode.window.createOutputChannel("AI Router");
-  const answers = vscode.window.createOutputChannel(t("AI Router: Answers"), "markdown");
+  const chatView = new ChatView(context);
+  registerProposalProvider(context);
   const status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 100);
   status.command = "localAiRouter.showUsage";
   status.show();
@@ -35,7 +38,13 @@ export function activate(context: vscode.ExtensionContext): void {
   let entries: ProviderEntry[] = [];
   let profiles = new Map<string, ModelProfile>(Object.entries(context.globalState.get<Record<string, ModelProfile>>(PROFILES_KEY, {})));
   const view = new ProvidersView((key) => profiles.get(key));
-  context.subscriptions.push(log, answers, status, inlineStatus, vscode.window.registerTreeDataProvider("localAiRouter.providers", view));
+  context.subscriptions.push(
+    log,
+    status,
+    inlineStatus,
+    vscode.window.registerTreeDataProvider("localAiRouter.providers", view),
+    vscode.window.registerWebviewViewProvider(ChatView.id, chatView, { webviewOptions: { retainContextWhenHidden: true } }),
+  );
 
   const saveProfiles = () => context.globalState.update(PROFILES_KEY, Object.fromEntries(profiles));
 
@@ -92,7 +101,8 @@ export function activate(context: vscode.ExtensionContext): void {
   watcher.onDidDelete(() => ignoreCache.clear());
   context.subscriptions.push(watcher);
 
-  const deps = { claude, usage, answers, log, locals: localCandidates, ignorePatterns };
+  const deps: AssistantDeps = { claude, usage, log, locals: localCandidates, ignorePatterns, sink: () => chatView.reveal() };
+  chatView.setDeps(deps);
 
   const inlineProvider = new LocalInlineProvider(localCandidates, log);
   const updateInlineStatus = () => {
@@ -169,6 +179,7 @@ export function activate(context: vscode.ExtensionContext): void {
 
   context.subscriptions.push(
     vscode.commands.registerCommand("localAiRouter.refresh", refresh),
+    vscode.commands.registerCommand("localAiRouter.openChat", () => chatView.reveal()),
     vscode.commands.registerCommand("localAiRouter.signInClaude", () =>
       signInClaude(() => vscode.commands.executeCommand("localAiRouter.setClaudeKey") as Thenable<void> as Promise<void>, refresh),
     ),
@@ -337,26 +348,19 @@ export function activate(context: vscode.ExtensionContext): void {
       if (!prompt) return;
 
       const { provider, model } = target;
-      answers.show(true);
-      answers.appendLine(`\n━━ Test ${provider.name} / ${model} (${provider.location}) ━━`);
-      answers.appendLine(`> ${prompt}\n`);
+      const sink = await chatView.reveal();
+      sink.user(prompt, `Test · ${provider.name}`);
+      const signal = sink.begin({ location: provider.location, model });
       const started = Date.now();
       try {
-        const result = await vscode.window.withProgress(
-          { location: vscode.ProgressLocation.Notification, title: t("Asking {0}...", model), cancellable: true },
-          (_p, token) => {
-            const ctrl = new AbortController();
-            token.onCancellationRequested(() => ctrl.abort());
-            return provider.chat(model, [{ role: "user", content: prompt }], { signal: ctrl.signal, maxTokens: 1024, onToken: (t) => answers.append(t) });
-          },
-        );
+        const result = await provider.chat(model, [{ role: "user", content: prompt }], { signal, maxTokens: 1024, onToken: (s) => sink.append(s) });
         const tokens = result.inputTokens !== undefined ? ` · ${t("{0} tokens in / {1} tokens out", result.inputTokens, result.outputTokens ?? "?")}` : "";
-        answers.appendLine(`\n(${t("{0} s", ((Date.now() - started) / 1000).toFixed(1))}${tokens})`);
+        sink.end(`${t("{0} s", ((Date.now() - started) / 1000).toFixed(1))}${tokens}`);
         if (provider.location === "online") await usage.recordClaude(result.inputTokens ?? 0, result.outputTokens ?? 0, result.cachedInputTokens ?? 0);
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
-        answers.appendLine(`\n${t("Error: {0}", msg)}`);
-        vscode.window.showErrorMessage(`${provider.name}: ${msg}`);
+        if (err instanceof Error && (err.name === "AbortError" || err.name === "APIUserAbortError")) sink.end(t("Stopped"));
+        else sink.fail(t("Error: {0}", msg));
       }
     }),
 

@@ -1,4 +1,4 @@
-# Local AI Router (preview 0.4.2)
+# Local AI Router (preview 0.5.0)
 
 **English** · Tiếng Việt: xem file `README.vi.md`
 
@@ -47,8 +47,20 @@ Select a function and run **AI Router: Generate tests** (also in the right-click
 - **Ctrl+Shift+O** on macOS (Windows/Linux: Ctrl+Alt+Shift+A): ask Claude directly.
 - **Ctrl+Shift+T** on macOS (Windows/Linux: Ctrl+Alt+T): generate tests.
 - Change any shortcut in Keyboard Shortcuts (Cmd+K Cmd+S), search "AI Router".
-- Answers stream into Output → "AI Router: Answers". Press **Cancel** on the notification to stop.
+- Answers appear in the **Chat** panel (see below).
 - Why each request went local or online is logged in Output → "AI Router".
+
+## Chat panel
+Click the **AI Router** icon in the activity bar → **Chat** (or **Ctrl+Shift+I** on macOS, Ctrl+Alt+I elsewhere). It works like Copilot Chat:
+- Type a question; answers stream in with formatted markdown and code. **Stop** cancels.
+- The 📎 checkbox attaches the current file or selection. The conversation is remembered until **New chat**.
+- Mode switch: **Auto** (local first, Claude for advanced tasks), **Local** (never uses Claude), **Claude** (always online).
+- Each answer shows whether it ran locally or on Claude, the model, why it was routed there, and time / tokens / cost.
+- Editor commands (Explain, Generate tests, Refactor...) also answer in the chat.
+
+### Applying changes
+Every code block has buttons: **✓ Apply**, Copy, Insert, Replace selection, New file.
+**Apply** (when the question was about a file or selection) opens a diff of the current code against the AI's version; press **Accept** to write it into the file, or **Discard**. Indentation is kept, and the changed code is selected afterwards so you can undo with Cmd+Z.
 
 ## How the router picks an AI
 1. File matches `.aiignore` → **local only**, even if you asked for online.
@@ -96,7 +108,7 @@ UI strings live in `package.nls.json` / `package.nls.vi.json` (commands, setting
 ## Build and test
 ```
 npm install
-npm test          # 28 tests with simulated Ollama, LM Studio, Claude servers
+npm test          # 30 tests with simulated Ollama, LM Studio, Claude servers
 npm run package   # builds the .vsix
 ```
 Try it: open the folder in VS Code, run `npm run build`, press F5, pick "VS Code Extension Development".

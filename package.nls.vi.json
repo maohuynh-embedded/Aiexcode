@@ -52,5 +52,7 @@
   "config.setup.suggestedModels": "Đổi model Ollama được gợi ý tải, ví dụ {\"chat\": \"qwen3.5:9b\", \"autocomplete\": \"qwen2.5-coder:1.5b-base\"}.",
   "command.diagnoseInline": "Kiểm tra gợi ý inline tại con trỏ",
   "command.generateTests": "Sinh test",
-  "config.inlineSuggest.debugLog": "Ghi mỗi lần gợi ý inline (model, thời gian, nội dung) vào Output → AI Router."
+  "config.inlineSuggest.debugLog": "Ghi mỗi lần gợi ý inline (model, thời gian, nội dung) vào Output → AI Router.",
+  "view.chat": "Chat",
+  "command.openChat": "Mở khung chat"
 }

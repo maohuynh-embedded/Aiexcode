@@ -339,3 +339,11 @@ test("Ollama: noThinking sends think:false", async () => {
   assert.equal(lastOllamaBody.think, undefined);
 });
 
+import { reindent } from "../src/textUtil";
+
+test("apply: keeps the original indentation", () => {
+  const original = "    if (x) {\n      run();\n    }\n";
+  assert.equal(reindent("if (x) {\n  run(2);\n}", original), "    if (x) {\n      run(2);\n    }");
+  assert.equal(reindent("a();", "b();"), "a();");
+  assert.equal(reindent("    a();", "    b();"), "    a();");
+});

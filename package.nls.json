@@ -52,5 +52,7 @@
   "config.setup.suggestedModels": "Override the Ollama models suggested for download, e.g. {\"chat\": \"qwen3.5:9b\", \"autocomplete\": \"qwen2.5-coder:1.5b-base\"}.",
   "command.diagnoseInline": "Check inline suggestions at cursor",
   "command.generateTests": "Generate tests",
-  "config.inlineSuggest.debugLog": "Log every inline suggestion (model, time, text) to Output → AI Router."
+  "config.inlineSuggest.debugLog": "Log every inline suggestion (model, time, text) to Output → AI Router.",
+  "view.chat": "Chat",
+  "command.openChat": "Open chat"
 }

@@ -8,21 +8,51 @@ import {
   LocalCandidate, looksPoor, route, RouterSettings, systemPrompt, TASK_IS_CODE, TASK_KINDS, TaskKind, taskLabel, taskPrompt,
 } from "./router";
 import { fmtTokens, Prices, UsageTracker } from "./usage";
+import type { ApplyTarget } from "./apply";
+
+/** Where an answer is shown: the chat panel (or any other view) implements this. */
+export interface AnswerSink {
+  /** A new user turn: what was asked, and which code it is about. */
+  user(text: string, contextLabel?: string, target?: ApplyTarget): void;
+  /** An answer starts. Returns the signal that the Stop button aborts. */
+  begin(meta: { location: "local" | "online"; model: string; reason?: string }): AbortSignal;
+  append(text: string): void;
+  /** Answer finished; `note` is the footer (time, tokens, cost). */
+  end(note: string): void;
+  fail(message: string): void;
+  /** Short status line inside the conversation (e.g. "filtering context..."). */
+  status(text: string): void;
+}
 
 export interface AssistantDeps {
   claude: ClaudeProvider;
   usage: UsageTracker;
-  answers: vscode.OutputChannel;
   log: vscode.OutputChannel;
   locals: () => LocalCandidate[];
   ignorePatterns: (folder?: vscode.WorkspaceFolder) => Promise<string[]>;
+  /** Opens the chat panel and returns its sink. */
+  sink: () => Promise<AnswerSink>;
 }
 
-interface Gathered {
+export type Mode = "auto" | "local" | "online";
+
+/** One request: what the model is asked, with the code it is about and earlier turns. */
+export interface Job {
+  kind: TaskKind;
+  system: string;
+  question: string;
+  context: string;
+  history: ChatMessage[];
+}
+
+export interface Gathered {
   context: string;
   language: string;
   files: vscode.Uri[];
   multiFile: boolean;
+  label: string;
+  /** Where "Apply" writes a suggested change (single file only). */
+  target?: ApplyTarget;
 }
 
 function cfg() {
@@ -54,7 +84,10 @@ function routerSettings(): RouterSettings {
   };
 }
 
-function gather(multi: boolean): Gathered | undefined {
+const fence = (lang: string, code: string) => "```" + lang + "\n" + code + "\n```";
+
+/** Code the request is about: the selection, the whole active file, or every open file. */
+export function gather(multi: boolean): Gathered | undefined {
   if (multi) {
     const docs = new Map<string, vscode.TextDocument>();
     for (const e of vscode.window.visibleTextEditors) if (e.document.uri.scheme === "file") docs.set(e.document.uri.toString(), e.document);
@@ -66,17 +99,29 @@ function gather(multi: boolean): Gathered | undefined {
     if (!docs.size) return undefined;
     const list = [...docs.values()];
     return {
-      context: list.map((d) => `// File: ${vscode.workspace.asRelativePath(d.uri)}\n${d.getText()}`).join("\n\n"),
+      context: list.map((d) => `File: ${vscode.workspace.asRelativePath(d.uri)}\n${fence(d.languageId, d.getText())}`).join("\n\n"),
       language: list[0].languageId,
       files: list.map((d) => d.uri),
       multiFile: list.length > 1,
+      label: t("{0} open files", list.length),
     };
   }
   const editor = vscode.window.activeTextEditor;
-  if (!editor) return undefined;
+  if (!editor || editor.document.uri.scheme === "output") return undefined;
   const sel = editor.selection;
-  const text = sel.isEmpty ? editor.document.getText() : editor.document.getText(sel);
-  return { context: text, language: editor.document.languageId, files: [editor.document.uri], multiFile: false };
+  const doc = editor.document;
+  const name = vscode.workspace.asRelativePath(doc.uri);
+  const text = sel.isEmpty ? doc.getText() : doc.getText(sel);
+  const label = sel.isEmpty ? name : `${name}:${sel.start.line + 1}-${sel.end.line + 1}`;
+  const range = sel.isEmpty ? new vscode.Range(0, 0, doc.lineCount - 1, doc.lineAt(doc.lineCount - 1).text.length) : new vscode.Range(sel.start, sel.end);
+  return {
+    context: `File: ${label}\n${fence(doc.languageId, text)}`,
+    language: doc.languageId,
+    files: [doc.uri],
+    multiFile: false,
+    label,
+    target: { uri: doc.uri, range, wholeFile: sel.isEmpty },
+  };
 }
 
 async function anyPrivate(files: vscode.Uri[], deps: AssistantDeps): Promise<boolean> {
@@ -106,6 +151,182 @@ async function checkBudget(estimate: number, deps: AssistantDeps): Promise<boole
   return true;
 }
 
+function messagesOf(job: Job): ChatMessage[] {
+  const user = job.context ? `${job.question}\n\n${job.context}` : job.question;
+  return [{ role: "system", content: job.system }, ...job.history, { role: "user", content: user }];
+}
+
+const isAbort = (err: unknown) => err instanceof Error && (err.name === "AbortError" || err.name === "APIUserAbortError");
+const msgOf = (err: unknown) => (err instanceof Error ? err.message : String(err));
+const secs = (start: number) => ((Date.now() - start) / 1000).toFixed(1);
+
+/** Routes one job, runs it and streams the answer into the sink. Returns the answer text (empty if none). */
+export async function runJob(
+  deps: AssistantDeps,
+  sink: AnswerSink,
+  job: Job,
+  opts: { mode: Mode; files: vscode.Uri[]; multiFile: boolean },
+): Promise<string> {
+  const privateFile = await anyPrivate(opts.files, deps);
+  const all = messagesOf(job);
+  const decision = route(
+    {
+      kind: job.kind,
+      text: all.map((m) => m.content).join("\n"),
+      forceOnline: opts.mode === "online",
+      multiFile: opts.multiFile,
+      privateFile,
+      onlineAvailable: await deps.claude.hasKey(),
+    },
+    // "Local only" mode: hide Claude from the router.
+    deps.locals(),
+    routerSettings(),
+  );
+  if (opts.mode === "local" && decision.target === "online") {
+    if (decision.local) {
+      decision.target = "local";
+      decision.reason = t("Local only mode ({0})", decision.local.profile.modelId);
+    } else {
+      decision.target = "blocked";
+      decision.reason = t("Local only mode, but no local AI is running");
+    }
+  }
+  deps.log.appendLine(`[${new Date().toLocaleTimeString()}] ${taskLabel(job.kind)}: ${decision.target} — ${decision.reason}`);
+
+  if (decision.target === "blocked") {
+    sink.fail(decision.reason);
+    const setup = t("Install local AI");
+    const signIn = t("Sign in to Claude");
+    const r = await vscode.window.showErrorMessage(`AI Router: ${decision.reason}.`, setup, ...(privateFile ? [] : [signIn]));
+    if (r === setup) await vscode.commands.executeCommand("localAiRouter.setupLocalAi");
+    if (r === signIn) await vscode.commands.executeCommand("localAiRouter.signInClaude");
+    return "";
+  }
+  if (decision.target === "local" && decision.local) {
+    const res = await runLocal(deps, sink, decision.local, job, decision.reason);
+    if (res.ok || res.aborted || privateFile || opts.mode === "local") return res.text;
+    if (!(await deps.claude.hasKey())) return res.text;
+    const askClaude = t("Ask Claude");
+    const up = await vscode.window.showWarningMessage(t("The local answer looks weak. Send to Claude (uses tokens)?"), askClaude, t("No"));
+    if (up !== askClaude) return res.text;
+    return runOnline(deps, sink, decision.local, job, t("You asked Claude after a weak local answer"));
+  }
+  return runOnline(deps, sink, decision.local, job, decision.reason);
+}
+
+async function runLocal(
+  deps: AssistantDeps, sink: AnswerSink, local: LocalCandidate, job: Job, reason: string,
+): Promise<{ ok: boolean; aborted: boolean; text: string }> {
+  const signal = sink.begin({ location: "local", model: local.profile.modelId, reason });
+  const messages = messagesOf(job);
+  const started = Date.now();
+  try {
+    const res = await local.provider.chat(local.profile.modelId, messages, { signal, onToken: (s) => sink.append(s) });
+    const inTok = res.inputTokens ?? estimateTokens(messages.map((m) => m.content).join(""));
+    const outTok = res.outputTokens ?? estimateTokens(res.text);
+    sink.end(t("{0} s · local, no Claude tokens used", secs(started)));
+    await deps.usage.recordLocal(inTok, outTok);
+    return { ok: !looksPoor(res.text), aborted: false, text: res.text };
+  } catch (err) {
+    if (isAbort(err)) {
+      sink.end(t("Stopped"));
+      return { ok: true, aborted: true, text: "" };
+    }
+    sink.fail(t("Local error: {0}", msgOf(err)));
+    return { ok: false, aborted: false, text: "" };
+  }
+}
+
+async function runOnline(deps: AssistantDeps, sink: AnswerSink, local: LocalCandidate | undefined, job: Job, reason: string): Promise<string> {
+  let { question, context } = job;
+  let history = job.history;
+
+  // 1. Secrets never leave the machine as-is.
+  const secrets = findSecrets(context + question + history.map((m) => m.content).join("\n"));
+  if (secrets.length) {
+    const list = secrets.map((s) => `${s.name} (${s.count})`).join(", ");
+    const redact = t("Hide them, then send");
+    const useLocal = t("Use local AI");
+    const choice = await vscode.window.showWarningMessage(
+      t("Sensitive data found: {0}. It will not be sent to Claude as-is.", list),
+      { modal: true },
+      redact,
+      ...(local ? [useLocal] : []),
+    );
+    if (choice === useLocal && local) return (await runLocal(deps, sink, local, job, t("You chose local AI to keep secrets on this machine"))).text;
+    if (choice !== redact) {
+      sink.fail(t("Cancelled"));
+      return "";
+    }
+    context = redactSecrets(context);
+    question = redactSecrets(question);
+    history = history.map((m) => ({ ...m, content: redactSecrets(m.content) }));
+  }
+
+  // 2. Let a local model cut the context down first.
+  const threshold = cfg().get<number>("compress.minTokens", 1500);
+  if (local && context && cfg().get<boolean>("compress.enabled", true) && estimateTokens(context) > threshold) {
+    sink.status(t("{0} is filtering the context before sending to Claude...", local.profile.modelId));
+    try {
+      const r = await compressContext(local, question, context);
+      if (r.afterTokens < r.beforeTokens) {
+        const note = t("Context compressed: {0} → {1} tokens", fmtTokens(r.beforeTokens), fmtTokens(r.afterTokens));
+        deps.log.appendLine(`  ${note}`);
+        sink.status(note);
+        await deps.usage.recordCompression(r.beforeTokens - r.afterTokens);
+        context = r.context;
+      }
+    } catch (err) {
+      deps.log.appendLine(`  ${t("Skipped context compression: {0}", msgOf(err))}`);
+    }
+  }
+  const finalJob: Job = { ...job, question, context, history };
+  const messages = messagesOf(finalJob);
+
+  // 3. Budget and confirmation.
+  const estimate = estimateTokens(messages.map((m) => m.content).join("\n")) + 1500;
+  if (!(await checkBudget(estimate, deps))) {
+    sink.fail(t("Cancelled"));
+    return "";
+  }
+  if (cfg().get<boolean>("confirmOnline", true)) {
+    const cost = (estimate * prices().inputPerMTok) / 1e6;
+    const send = t("Send");
+    const ok = await vscode.window.showInformationMessage(
+      t("Send about {0} input tokens to Claude (~${1}, not counting the answer)?", fmtTokens(estimate), cost.toFixed(4)),
+      { modal: true },
+      send,
+    );
+    if (ok !== send) {
+      sink.fail(t("Cancelled"));
+      return "";
+    }
+  }
+
+  const model = cfg().get<string>("claude.model", "claude-opus-5-5");
+  const signal = sink.begin({ location: "online", model, reason });
+  const started = Date.now();
+  try {
+    const res = await deps.claude.chat(model, messages, { signal, onToken: (s) => sink.append(s) });
+    const inTok = res.inputTokens ?? 0;
+    const outTok = res.outputTokens ?? 0;
+    const cached = res.cachedInputTokens ?? 0;
+    await deps.usage.recordClaude(inTok, outTok, cached);
+    const p = prices();
+    const cost = ((inTok - cached) * p.inputPerMTok + cached * p.cachedInputPerMTok + outTok * p.outputPerMTok) / 1e6;
+    sink.end(t("{0} s · {1} in{2} / {3} out · ~${4}", secs(started), fmtTokens(inTok), cached ? t(" ({0} from cache)", fmtTokens(cached)) : "", fmtTokens(outTok), cost.toFixed(4)));
+    return res.text;
+  } catch (err) {
+    if (isAbort(err)) {
+      sink.end(t("Stopped"));
+      return "";
+    }
+    sink.fail(t("Claude error: {0}", msgOf(err)));
+    return "";
+  }
+}
+
+/** Editor commands (explain, tests, refactor...): the answer goes to the chat panel. */
 export async function ask(deps: AssistantDeps, opts: { kind?: TaskKind; forceOnline?: boolean; multiFile?: boolean } = {}): Promise<void> {
   const lang = answerLang();
   let kind = opts.kind;
@@ -123,167 +344,19 @@ export async function ask(deps: AssistantDeps, opts: { kind?: TaskKind; forceOnl
     return;
   }
   let question = taskPrompt(kind, lang);
+  let shown = taskLabel(kind);
   if (kind === "custom" || opts.forceOnline || opts.multiFile) {
     const q = await vscode.window.showInputBox({ title: t("Question for the AI"), value: kind === "custom" ? "" : question, ignoreFocusOut: true });
     if (!q) return;
     question = q;
+    shown = q;
   }
-  const system = systemPrompt(lang, TASK_IS_CODE[kind] ? g.language : undefined);
-
-  const privateFile = await anyPrivate(g.files, deps);
-  const decision = route(
-    {
-      kind,
-      text: system + question + g.context,
-      forceOnline: Boolean(opts.forceOnline),
-      multiFile: g.multiFile,
-      privateFile,
-      onlineAvailable: await deps.claude.hasKey(),
-    },
-    deps.locals(),
-    routerSettings(),
+  const sink = await deps.sink();
+  sink.user(shown, g.label, g.target);
+  await runJob(
+    deps,
+    sink,
+    { kind, system: systemPrompt(lang, TASK_IS_CODE[kind] ? g.language : undefined), question, context: g.context, history: [] },
+    { mode: opts.forceOnline ? "online" : "auto", files: g.files, multiFile: g.multiFile },
   );
-  deps.log.appendLine(`[${new Date().toLocaleTimeString()}] ${taskLabel(kind)}: ${decision.target} — ${decision.reason}`);
-
-  if (decision.target === "blocked") {
-    const setup = t("Install local AI");
-    const signIn = t("Sign in to Claude");
-    const r = await vscode.window.showErrorMessage(`AI Router: ${decision.reason}.`, setup, ...(privateFile ? [] : [signIn]));
-    if (r === setup) await vscode.commands.executeCommand("localAiRouter.setupLocalAi");
-    if (r === signIn) await vscode.commands.executeCommand("localAiRouter.signInClaude");
-    return;
-  }
-  if (decision.target === "local" && decision.local) {
-    const ok = await runLocal(deps, decision.local, system, question, g.context, kind);
-    if (ok || privateFile) return;
-    if (!(await deps.claude.hasKey())) return;
-    const askClaude = t("Ask Claude");
-    const up = await vscode.window.showWarningMessage(t("The local answer looks weak. Send to Claude (uses tokens)?"), askClaude, t("No"));
-    if (up !== askClaude) return;
-  }
-  await runOnline(deps, decision.local, system, question, g.context, kind);
-}
-
-type StreamResult = { text: string; inputTokens?: number; outputTokens?: number; cachedInputTokens?: number };
-
-function stream(title: string, deps: AssistantDeps, run: (signal: AbortSignal, onToken: (s: string) => void) => Promise<StreamResult>) {
-  deps.answers.show(true);
-  return vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title, cancellable: true }, (_p, token) => {
-    const ctrl = new AbortController();
-    token.onCancellationRequested(() => ctrl.abort());
-    return run(ctrl.signal, (s) => deps.answers.append(s));
-  });
-}
-
-const isAbort = (err: unknown) => err instanceof Error && (err.name === "AbortError" || err.name === "APIUserAbortError");
-const msgOf = (err: unknown) => (err instanceof Error ? err.message : String(err));
-
-async function runLocal(deps: AssistantDeps, local: LocalCandidate, system: string, question: string, context: string, kind: TaskKind): Promise<boolean> {
-  const messages: ChatMessage[] = [
-    { role: "system", content: system },
-    { role: "user", content: `${question}\n\n${context}` },
-  ];
-  deps.answers.appendLine(`\n━━ ${taskLabel(kind)} · local · ${local.profile.modelId} (${local.provider.name}) ━━`);
-  const started = Date.now();
-  try {
-    const res = await stream(t("Asking {0} (local)... press Cancel to stop", local.profile.modelId), deps, (signal, onToken) =>
-      local.provider.chat(local.profile.modelId, messages, { signal, onToken: (s) => onToken(s) }),
-    );
-    const inTok = res.inputTokens ?? estimateTokens(messages.map((m) => m.content).join(""));
-    const outTok = res.outputTokens ?? estimateTokens(res.text);
-    deps.answers.appendLine(`\n(${t("{0} s · local, no Claude tokens used", ((Date.now() - started) / 1000).toFixed(1))})`);
-    await deps.usage.recordLocal(inTok, outTok);
-    return !looksPoor(res.text);
-  } catch (err) {
-    if (isAbort(err)) {
-      deps.answers.appendLine(`\n(${t("Stopped")})`);
-      return true;
-    }
-    deps.answers.appendLine(`\n${t("Local error: {0}", msgOf(err))}`);
-    return false;
-  }
-}
-
-async function runOnline(deps: AssistantDeps, local: LocalCandidate | undefined, system: string, question: string, context: string, kind: TaskKind): Promise<void> {
-  // 1. Secrets never leave the machine as-is.
-  const secrets = findSecrets(context + question);
-  if (secrets.length) {
-    const list = secrets.map((s) => `${s.name} (${s.count})`).join(", ");
-    const redact = t("Hide them, then send");
-    const useLocal = t("Use local AI");
-    const choice = await vscode.window.showWarningMessage(
-      t("Sensitive data found: {0}. It will not be sent to Claude as-is.", list),
-      { modal: true },
-      redact,
-      ...(local ? [useLocal] : []),
-    );
-    if (choice === useLocal && local) {
-      await runLocal(deps, local, system, question, context, kind);
-      return;
-    }
-    if (choice !== redact) return;
-    context = redactSecrets(context);
-    question = redactSecrets(question);
-  }
-
-  // 2. Let a local model cut the context down first.
-  const threshold = cfg().get<number>("compress.minTokens", 1500);
-  if (local && cfg().get<boolean>("compress.enabled", true) && estimateTokens(context) > threshold) {
-    try {
-      const r = await vscode.window.withProgress(
-        { location: vscode.ProgressLocation.Notification, title: t("{0} is filtering the context before sending to Claude...", local.profile.modelId), cancellable: true },
-        (_p, token) => {
-          const ctrl = new AbortController();
-          token.onCancellationRequested(() => ctrl.abort());
-          return compressContext(local, question, context, ctrl.signal);
-        },
-      );
-      if (r.afterTokens < r.beforeTokens) {
-        deps.log.appendLine(`  ${t("Context compressed: {0} → {1} tokens", fmtTokens(r.beforeTokens), fmtTokens(r.afterTokens))}`);
-        await deps.usage.recordCompression(r.beforeTokens - r.afterTokens);
-        context = r.context;
-      }
-    } catch (err) {
-      deps.log.appendLine(`  ${t("Skipped context compression: {0}", msgOf(err))}`);
-    }
-  }
-
-  // 3. Budget and confirmation.
-  const estimate = estimateTokens(system + question + context) + 1500;
-  if (!(await checkBudget(estimate, deps))) return;
-  if (cfg().get<boolean>("confirmOnline", true)) {
-    const cost = (estimate * prices().inputPerMTok) / 1e6;
-    const send = t("Send");
-    const ok = await vscode.window.showInformationMessage(
-      t("Send about {0} input tokens to Claude (~${1}, not counting the answer)?", fmtTokens(estimate), cost.toFixed(4)),
-      { modal: true },
-      send,
-    );
-    if (ok !== send) return;
-  }
-
-  const model = cfg().get<string>("claude.model", "claude-opus-5-5");
-  deps.answers.appendLine(`\n━━ ${taskLabel(kind)} · online · ${model} ━━`);
-  const started = Date.now();
-  try {
-    const res = await stream(t("Asking Claude... press Cancel to stop"), deps, (signal, onToken) =>
-      deps.claude.chat(model, [{ role: "system", content: system }, { role: "user", content: `${question}\n\n${context}` }], { signal, onToken }),
-    );
-    const inTok = res.inputTokens ?? 0;
-    const outTok = res.outputTokens ?? 0;
-    const cached = res.cachedInputTokens ?? 0;
-    await deps.usage.recordClaude(inTok, outTok, cached);
-    const p = prices();
-    const cost = ((inTok - cached) * p.inputPerMTok + cached * p.cachedInputPerMTok + outTok * p.outputPerMTok) / 1e6;
-    deps.answers.appendLine(
-      `\n(${t("{0} s · {1} in{2} / {3} out · ~${4}", ((Date.now() - started) / 1000).toFixed(1), fmtTokens(inTok), cached ? t(" ({0} from cache)", fmtTokens(cached)) : "", fmtTokens(outTok), cost.toFixed(4))})`,
-    );
-  } catch (err) {
-    if (isAbort(err)) {
-      deps.answers.appendLine(`\n(${t("Stopped")})`);
-      return;
-    }
-    deps.answers.appendLine(`\n${t("Claude error: {0}", msgOf(err))}`);
-    vscode.window.showErrorMessage(`Claude: ${msgOf(err)}`);
-  }
 }
