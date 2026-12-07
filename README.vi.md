@@ -1,4 +1,4 @@
-# Local AI Router (bản thử nghiệm 0.12.0)
+# Local AI Router (bản thử nghiệm 0.13.0)
 
 **Tiếng Việt** · English: see `README.md`
 
@@ -88,6 +88,8 @@ Agent cần model gọi được tool: model local như qwen3, qwen2.5, llama3.1
 
 ## Nhắc file, ảnh và lệnh
 
+- **Chat trong tab editor:** nút ⧉ trên đầu khung chat (hoặc "AI Router: Mở chat trong tab editor") chuyển chat sang tab editor rộng; đóng tab để đưa chat về thanh bên.
+- **Tải model ngay trong chat:** `/pull qwen3:8b`, hoặc chỉ `/pull` để chọn model hợp với RAM; tiến độ hiện trong chat.
 - **Nhắc file bằng @:** gõ `@` để chọn file hoặc thư mục (`@src/` thêm danh sách file của thư mục). File được nhắc sẽ gửi kèm tin nhắn; file trong `.aiignore` chỉ gửi cho AI local. Kéo file từ Explorer vào ô nhập khi giữ **Shift** để thêm dạng `@đường/dẫn`. Bấm vào file được nhắc trong tin nhắn đã gửi để mở.
 - **Ảnh:** dán (Cmd/Ctrl+V) hoặc kéo thả ảnh chụp màn hình vào ô nhập (tối đa 5 ảnh, mỗi ảnh 5 MB). Ảnh chỉ gửi cho model đọc được ảnh (model local có vision, hoặc Claude).
 - **Đồng hồ context:** `◔ 42%` cạnh nút quyền cho biết context của model đã đầy bao nhiêu ở câu trả lời gần nhất.
@@ -160,6 +162,13 @@ Chép các skill bạn đang dùng với Claude, Codex/OpenAI hay ChatGPT vào m
 
 ## .aiignore
 Lệnh **AI Router: Tạo / mở file .aiignore** tạo file mẫu ở gốc workspace. Cú pháp giống `.gitignore`. Mặc định luôn chặn `.env*`, `*.pem`, `*.key`, `id_rsa*`, `secrets/`.
+
+## Đưa lên Marketplace
+
+1. Tạo publisher có ID `maohuynh` tại https://marketplace.visualstudio.com/manage (đăng nhập tài khoản Microsoft).
+2. Tạo Personal Access Token trên Azure DevOps với quyền **Marketplace (Manage)** (Organization: *All accessible organizations*).
+3. Chạy `npx vsce login maohuynh`, dán token, rồi `npm run publish` (tăng `version` trong package.json trước).
+4. Tùy chọn, cho người dùng VSCodium / Cursor: đưa cùng file .vsix lên Open VSX bằng `npx ovsx publish local-ai-router-<version>.vsix -p <token>`.
 
 ## Build và test
 ```

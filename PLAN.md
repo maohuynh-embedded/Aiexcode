@@ -80,3 +80,9 @@ Mục tiêu: kết nối các AI đang dùng (local: Qwen 3.5, Gemma qua Ollama/
 - MCP server (stdio, streamable HTTP, SSE) từ .vscode/mcp.json, .mcp.json, localAiRouter.mcp.servers; hỏi một lần trước khi chạy; công cụ chỉ-đọc không cần hỏi; /mcp.
 - Sửa bộ chọn skill chỉ đọc 60 ký tự đầu của mô tả; giới hạn đọc file và context cho model local.
 - Bộ 33 skill trong .ai-skills/ (lập trình, nhúng, ô tô / ISO, PDF, thiết kế).
+
+## v0.13.0 (nhóm 5)
+- Chat trong tab editor (nút ⧉), đóng tab thì chat về lại thanh bên.
+- /pull tải model Ollama ngay trong chat có tiến độ; /model có mục tải model.
+- Lịch sử ↑ / ↓ (từ 0.11.0).
+- Chuẩn bị Marketplace: icon PNG, repository, keywords, CHANGELOG, hướng dẫn publish (Mao tự publish bằng tài khoản của mình).

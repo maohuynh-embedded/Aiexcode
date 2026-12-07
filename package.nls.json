@@ -87,5 +87,6 @@
   "command.mcpServers": "MCP servers",
   "config.mcp.enabled": "Offer the tools of MCP servers to the agent (Manual / Auto-run). Servers come from .vscode/mcp.json, .mcp.json and localAiRouter.mcp.servers.",
   "config.mcp.servers": "MCP servers for the agent, same format as `.vscode/mcp.json` `servers`: `{ \"name\": { \"command\": \"npx\", \"args\": [...] } }` or `{ \"name\": { \"type\": \"http\", \"url\": \"https://...\" } }`. Each server asks once before it starts.",
-  "config.mcp.maxTools": "At most this many MCP tools are offered to the model (small local models get confused by long tool lists)."
+  "config.mcp.maxTools": "At most this many MCP tools are offered to the model (small local models get confused by long tool lists).",
+  "command.openChatInEditor": "Open chat in editor tab"
 }
