@@ -44,3 +44,9 @@ Mục tiêu: kết nối các AI đang dùng (local: Qwen 3.5, Gemma qua Ollama/
 - Skill dùng chung: đọc SKILL.md (Claude/Codex), AGENTS.md/CLAUDE.md/copilot-instructions, hướng dẫn GPT (.md/.txt/.json).
 - Chọn skill bằng /tên trong chat (có gợi ý), hoặc tự chọn theo mô tả; hiện skill đã dùng trên câu trả lời.
 - Panel hiện số skill; lệnh Xem / Mở thư mục / Tải lại skill.
+
+## v0.7.0
+- Tích hợp Chat của VS Code: model "AI Router" trong danh sách chọn model (chế độ Ask), và @router với /local, /claude, /explain, /tests, /refactor, /analyze, /comment; nút Apply (diff) và New file.
+- Sửa lỗi "command 'localAiRouter.chat.focus' not found": mở side bar AI Router rồi thử lại, nếu vẫn lỗi thì gợi ý tải lại cửa sổ.
+- Yêu cầu VS Code 1.104 trở lên.
+- Việc tiếp theo có thể làm: gọi tool để dùng được ở chế độ Agent.

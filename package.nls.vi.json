@@ -66,5 +66,15 @@
   "config.skills.autoSelect": "Tự chọn skill hợp với câu hỏi theo mô tả khi bạn không gọi bằng /tên.",
   "config.skills.maxAuto": "Số skill tối đa được tự chọn cho một yêu cầu.",
   "config.skills.maxTokensLocal": "Số token skill tối đa gửi cho model local (model nhỏ có ngữ cảnh nhỏ).",
-  "config.skills.maxTokensOnline": "Số token skill tối đa gửi cho Claude (có cache nên gửi lại rẻ)."
+  "config.skills.maxTokensOnline": "Số token skill tối đa gửi cho Claude (có cache nên gửi lại rẻ).",
+  "chat.participant.description": "Ưu tiên AI local, Claude cho tác vụ nâng cao",
+  "chat.cmd.local": "Chỉ dùng AI local (không tốn token)",
+  "chat.cmd.claude": "Hỏi thẳng Claude",
+  "chat.cmd.explain": "Giải thích đoạn code đang chọn",
+  "chat.cmd.tests": "Sinh test",
+  "chat.cmd.refactor": "Refactor đoạn code đang chọn",
+  "chat.cmd.analyze": "Tìm vấn đề và lỗi",
+  "chat.cmd.comment": "Thêm comment / tài liệu",
+  "command.applyCode": "Áp dụng code (xem diff trước)",
+  "command.newFileFromCode": "Mở code trong file mới"
 }

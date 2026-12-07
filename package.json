@@ -2,11 +2,11 @@
   "name": "local-ai-router",
   "displayName": "%displayName%",
   "description": "%description%",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "publisher": "maohuynh",
   "license": "MIT",
   "engines": {
-    "vscode": "^1.90.0"
+    "vscode": "^1.104.0"
   },
   "categories": [
     "AI",
@@ -183,6 +183,16 @@
         "title": "%command.reloadSkills%",
         "category": "AI Router",
         "icon": "$(refresh)"
+      },
+      {
+        "command": "localAiRouter.applyCode",
+        "title": "%command.applyCode%",
+        "category": "AI Router"
+      },
+      {
+        "command": "localAiRouter.newFileFromCode",
+        "title": "%command.newFileFromCode%",
+        "category": "AI Router"
       }
     ],
     "menus": {
@@ -273,6 +283,16 @@
         {
           "command": "localAiRouter.generateTests",
           "group": "2@5"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "localAiRouter.applyCode",
+          "when": "false"
+        },
+        {
+          "command": "localAiRouter.newFileFromCode",
+          "when": "false"
         }
       ]
     },
@@ -543,6 +563,52 @@
         "key": "ctrl+alt+i",
         "mac": "ctrl+shift+i"
       }
+    ],
+    "languageModelChatProviders": [
+      {
+        "vendor": "local-ai-router",
+        "displayName": "AI Router",
+        "managementCommand": "localAiRouter.refresh"
+      }
+    ],
+    "chatParticipants": [
+      {
+        "id": "localAiRouter.router",
+        "name": "router",
+        "fullName": "AI Router",
+        "description": "%chat.participant.description%",
+        "isSticky": true,
+        "commands": [
+          {
+            "name": "local",
+            "description": "%chat.cmd.local%"
+          },
+          {
+            "name": "claude",
+            "description": "%chat.cmd.claude%"
+          },
+          {
+            "name": "explain",
+            "description": "%chat.cmd.explain%"
+          },
+          {
+            "name": "tests",
+            "description": "%chat.cmd.tests%"
+          },
+          {
+            "name": "refactor",
+            "description": "%chat.cmd.refactor%"
+          },
+          {
+            "name": "analyze",
+            "description": "%chat.cmd.analyze%"
+          },
+          {
+            "name": "comment",
+            "description": "%chat.cmd.comment%"
+          }
+        ]
+      }
     ]
   },
   "scripts": {
@@ -553,7 +619,7 @@
   },
   "devDependencies": {
     "@types/node": "^20.0.0",
-    "@types/vscode": "^1.90.0",
+    "@types/vscode": "^1.104.0",
     "@vscode/vsce": "^3.0.0",
     "esbuild": "^0.24.0",
     "typescript": "^5.6.0"

@@ -1,4 +1,4 @@
-# Local AI Router (preview 0.6.0)
+# Local AI Router (preview 0.7.0)
 
 **English** · Tiếng Việt: xem file `README.vi.md`
 
@@ -62,6 +62,14 @@ Click the **AI Router** icon in the activity bar → **Chat** (or **Ctrl+Shift+I
 Every code block has buttons: **✓ Apply**, Copy, Insert, Replace selection, New file.
 **Apply** (when the question was about a file or selection) opens a diff of the current code against the AI's version; press **Accept** to write it into the file, or **Discard**. Indentation is kept, and the changed code is selected afterwards so you can undo with Cmd+Z.
 
+## VS Code Chat (model picker and @router)
+
+AI Router also works inside VS Code's own Chat view (needs VS Code 1.104 or later):
+
+- **Model picker:** at the bottom of the Chat input, open the model list and pick **AI Router (auto: local first)**, one of your local models, or **Claude via AI Router**. If they are not listed, run "Chat: Manage Language Models" and turn them on, or reload the window. These models have no tool calling, so they show in **Ask** mode, not in Agent mode.
+- **@router:** type `@router` in Chat, with `/local`, `/claude`, `/explain`, `/tests`, `/refactor`, `/analyze` or `/comment`. Attach files with `#`. Without attachments, the open editor (selection or whole file) is used. Answers that contain code get a **✓ Apply** button (diff first) and a **New file** button.
+- Token tracking, the budget, `.aiignore` and skills apply here too.
+
 ## Skills
 
 Copy the skills you already use with Claude, Codex/OpenAI or ChatGPT into a folder, and every AI here (local and Claude) reads them.
@@ -117,7 +125,7 @@ UI strings live in `package.nls.json` / `package.nls.vi.json` (commands, setting
 ## Build and test
 ```
 npm install
-npm test          # 30 tests with simulated Ollama, LM Studio, Claude servers
+npm test          # 33 tests with simulated Ollama, LM Studio, Claude servers
 npm run package   # builds the .vsix
 ```
 Try it: open the folder in VS Code, run `npm run build`, press F5, pick "VS Code Extension Development".

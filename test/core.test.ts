@@ -394,3 +394,10 @@ test("skills: rendered within the token budget", () => {
   assert.equal(renderSkills([big], 0), "");
   assert.equal(renderSkills([], 1000), "");
 });
+
+import { lastCodeBlock } from "../src/textUtil";
+
+test("vscode chat: Apply uses the last code block", () => {
+  assert.equal(lastCodeBlock("Text\n```ts\nconst a = 1;\n```\nmore\n```python\nprint(2)\n```\n"), "print(2)");
+  assert.equal(lastCodeBlock("no code here"), undefined);
+});

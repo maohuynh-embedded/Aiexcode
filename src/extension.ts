@@ -11,6 +11,7 @@ import { buildProviders, discover, EndpointConfig, ProviderEntry } from "./regis
 import { LocalCandidate } from "./router";
 import { Node, ProvidersView } from "./providersView";
 import { SkillLibrary } from "./skills";
+import { registerRouterParticipant, RouterModelProvider, VENDOR } from "./vscodeChat";
 import { fmtTokens, UsageTracker } from "./usage";
 import { LocalInlineProvider, pickInlineModel } from "./inline";
 import { installLmStudio, installOllama, localNeed, promptLocalSetup, pullModels, signInClaude, startLocalAi } from "./setup";
@@ -114,6 +115,16 @@ export function activate(context: vscode.ExtensionContext): void {
   const deps: AssistantDeps = { claude, usage, log, locals: localCandidates, ignorePatterns, skills, sink: () => chatView.reveal() };
   chatView.setDeps(deps);
 
+  // VS Code's own Chat: models in the model picker, and the @router participant.
+  let modelProvider: RouterModelProvider | undefined;
+  try {
+    modelProvider = new RouterModelProvider(deps);
+    context.subscriptions.push(vscode.lm.registerLanguageModelChatProvider(VENDOR, modelProvider));
+    registerRouterParticipant(context, deps);
+  } catch (err) {
+    log.appendLine(`VS Code chat integration unavailable: ${err instanceof Error ? err.message : String(err)}`);
+  }
+
   const inlineProvider = new LocalInlineProvider(localCandidates, log);
   const updateInlineStatus = () => {
     const on = config().get<boolean>("inlineSuggest.enabled", true);
@@ -155,6 +166,7 @@ export function activate(context: vscode.ExtensionContext): void {
     view.setSetupNeed(need);
     view.setEntries(entries);
     updateInlineStatus();
+    modelProvider?.refresh();
     void promptLocalSetup(context, entries, refresh);
 
     const found = entries.filter((e) => e.status.state === "online");

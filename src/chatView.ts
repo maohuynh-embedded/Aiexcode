@@ -210,7 +210,20 @@ export class ChatView implements vscode.WebviewViewProvider, AnswerSink {
 
   /** Shows the chat panel and waits until it can receive messages. */
   async reveal(): Promise<AnswerSink> {
-    await vscode.commands.executeCommand(`${ChatView.id}.focus`);
+    try {
+      await vscode.commands.executeCommand(`${ChatView.id}.focus`);
+    } catch {
+      // Older VS Code, or the view was moved/hidden: open the AI Router side bar, then try again.
+      try {
+        await vscode.commands.executeCommand("workbench.view.extension.localAiRouter");
+        await vscode.commands.executeCommand(`${ChatView.id}.focus`);
+      } catch {
+        const reload = t("Reload window");
+        void vscode.window
+          .showWarningMessage(t("AI Router chat panel is not available. Reload the window after installing or updating the extension."), reload)
+          .then((r) => r === reload && vscode.commands.executeCommand("workbench.action.reloadWindow"));
+      }
+    }
     if (!this.ready) {
       await new Promise<void>((resolve) => {
         this.waiters.push(resolve);

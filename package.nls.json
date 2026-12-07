@@ -66,5 +66,15 @@
   "config.skills.autoSelect": "Pick matching skills automatically from their description when you don't name one with /name.",
   "config.skills.maxAuto": "How many skills can be picked automatically for one request.",
   "config.skills.maxTokensLocal": "Most tokens of skills sent to a local model (small models have small context).",
-  "config.skills.maxTokensOnline": "Most tokens of skills sent to Claude (cached, so repeats are cheap)."
+  "config.skills.maxTokensOnline": "Most tokens of skills sent to Claude (cached, so repeats are cheap).",
+  "chat.participant.description": "Local AI first, Claude for advanced tasks",
+  "chat.cmd.local": "Use only local AI (no tokens)",
+  "chat.cmd.claude": "Ask Claude directly",
+  "chat.cmd.explain": "Explain the selected code",
+  "chat.cmd.tests": "Generate tests",
+  "chat.cmd.refactor": "Refactor the selected code",
+  "chat.cmd.analyze": "Find problems and bugs",
+  "chat.cmd.comment": "Add comments / docs",
+  "command.applyCode": "Apply code with a diff",
+  "command.newFileFromCode": "Open code in a new file"
 }

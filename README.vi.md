@@ -1,4 +1,4 @@
-# Local AI Router (bản thử nghiệm 0.6.0)
+# Local AI Router (bản thử nghiệm 0.7.0)
 
 **Tiếng Việt** · English: see `README.md`
 
@@ -62,6 +62,14 @@ Bấm biểu tượng **AI Router** ở thanh bên → **Chat** (hoặc **Ctrl+S
 Mỗi khối code có nút: **✓ Áp dụng**, Copy, Chèn, Thay đoạn chọn, File mới.
 **Áp dụng** (khi câu hỏi gắn với một file hoặc đoạn chọn) mở diff giữa code hiện tại và bản của AI; bấm **Chấp nhận** để ghi vào file, hoặc **Bỏ**. Giữ nguyên thụt lề, và đoạn vừa đổi được bôi đen sẵn để Cmd+Z nếu cần.
 
+## Chat của VS Code (chọn model và @router)
+
+AI Router cũng chạy trong khung Chat sẵn có của VS Code (cần VS Code 1.104 trở lên):
+
+- **Chọn model:** ở cuối ô nhập Chat, mở danh sách model và chọn **AI Router (tự động: ưu tiên local)**, một model local, hoặc **Claude qua AI Router**. Nếu chưa thấy, chạy "Chat: Manage Language Models" để bật, hoặc tải lại cửa sổ. Các model này chưa gọi tool nên hiện ở chế độ **Ask**, không hiện ở chế độ Agent.
+- **@router:** gõ `@router` trong Chat, kèm `/local`, `/claude`, `/explain`, `/tests`, `/refactor`, `/analyze` hoặc `/comment`. Đính kèm file bằng `#`. Không đính kèm thì dùng file đang mở (đoạn đang chọn hoặc cả file). Câu trả lời có code sẽ có nút **✓ Apply** (xem diff trước) và nút **New file**.
+- Theo dõi token, ngân sách, `.aiignore` và skill đều áp dụng ở đây.
+
 ## Skill
 
 Chép các skill bạn đang dùng với Claude, Codex/OpenAI hay ChatGPT vào một thư mục, mọi AI ở đây (local và Claude) đều đọc được.
@@ -114,7 +122,7 @@ Lệnh **AI Router: Tạo / mở file .aiignore** tạo file mẫu ở gốc wor
 ## Build và test
 ```
 npm install
-npm test          # 30 test với server giả lập Ollama, LM Studio, Claude
+npm test          # 33 test với server giả lập Ollama, LM Studio, Claude
 npm run package   # tạo file .vsix
 ```
 Chạy thử: mở thư mục trong VS Code, `npm run build`, bấm F5, chọn "VS Code Extension Development".

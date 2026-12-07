@@ -8,3 +8,9 @@ export function reindent(code: string, original: string): string {
   if (codeIndent >= indent.length) return code;
   return lines.map((l) => (l.trim() ? indent + l.slice(codeIndent) : l)).join("\n");
 }
+
+/** Last fenced code block of an answer. */
+export function lastCodeBlock(text: string): string | undefined {
+  const blocks = [...text.matchAll(/```[^\n]*\n([\s\S]*?)```/g)];
+  return blocks.length ? blocks[blocks.length - 1][1].replace(/\n$/, "") : undefined;
+}
