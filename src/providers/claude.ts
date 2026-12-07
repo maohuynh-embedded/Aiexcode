@@ -1,7 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { loadConfig } from "@anthropic-ai/sdk/core/credentials";
 import { t } from "../i18n";
-import { ChatMessage, ChatOptions, ChatResult, ModelInfo, Provider, ProviderError } from "./types";
+import { AgentMessage, ChatMessage, ChatOptions, ChatResult, ModelInfo, Provider, ProviderError, ToolCall, ToolChatResult, ToolSpec } from "./types";
 
 export class MissingKeyError extends ProviderError {}
 
@@ -82,6 +82,71 @@ export class ClaudeProvider implements Provider {
     const u = response.usage;
     return {
       text,
+      inputTokens: (u.input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0),
+      outputTokens: u.output_tokens,
+      cachedInputTokens: u.cache_read_input_tokens ?? 0,
+    };
+  }
+
+  /** One step of an agent run: streams text, returns the tool calls Claude asked for. */
+  async chatTools(model: string, messages: AgentMessage[], tools: ToolSpec[], opts: ChatOptions = {}): Promise<ToolChatResult> {
+    const client = await this.client();
+    const system = messages.filter((m) => m.role === "system").map((m) => (m as { content: string }).content).join("\n\n");
+    const turns: Anthropic.Beta.Messages.BetaMessageParam[] = [];
+    for (const m of messages) {
+      if (m.role === "system") continue;
+      if (m.role === "tool") {
+        const block: Anthropic.Beta.Messages.BetaToolResultBlockParam = {
+          type: "tool_result",
+          tool_use_id: m.toolCallId,
+          content: m.content,
+          ...(m.isError ? { is_error: true } : {}),
+        };
+        // Results of one assistant turn go back together in one user message.
+        const prev = turns[turns.length - 1];
+        if (prev?.role === "user" && Array.isArray(prev.content) && prev.content.every((b) => (b as { type: string }).type === "tool_result")) {
+          (prev.content as Anthropic.Beta.Messages.BetaToolResultBlockParam[]).push(block);
+        } else turns.push({ role: "user", content: [block] });
+        continue;
+      }
+      if (m.role === "assistant") {
+        // Send Claude's own content back unchanged (it may hold thinking blocks).
+        if (m.raw) turns.push({ role: "assistant", content: m.raw as Anthropic.Beta.Messages.BetaContentBlockParam[] });
+        else turns.push({ role: "assistant", content: m.content || "…" });
+        continue;
+      }
+      turns.push({ role: "user", content: m.content });
+    }
+
+    const stream = client.beta.messages.stream(
+      {
+        model: model || this.defaultModel(),
+        max_tokens: opts.maxTokens ?? 32000,
+        ...(system ? { system } : {}),
+        messages: turns,
+        thinking: { type: "adaptive" },
+        tools: tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.parameters, eager_input_streaming: true })),
+        cache_control: { type: "ephemeral" },
+        betas: ["server-side-fallback-2026-07-01"],
+        fallbacks: "default",
+      },
+      { signal: opts.signal },
+    );
+    if (opts.onToken) stream.on("text", (s) => opts.onToken!(s));
+    const response = await stream.finalMessage();
+
+    const text = response.content.map((b) => (b.type === "text" ? b.text : "")).join("");
+    const calls: ToolCall[] = response.content
+      .filter((b): b is Anthropic.Beta.Messages.BetaToolUseBlock => b.type === "tool_use")
+      .map((b) => ({ id: b.id, name: b.name, args: (b.input ?? {}) as Record<string, unknown> }));
+    const u = response.usage;
+    const stop =
+      response.stop_reason === "refusal" ? "refusal" : response.stop_reason === "max_tokens" ? "max_tokens" : calls.length ? "tools" : "end";
+    return {
+      text,
+      toolCalls: calls,
+      stop,
+      raw: response.content,
       inputTokens: (u.input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0),
       outputTokens: u.output_tokens,
       cachedInputTokens: u.cache_read_input_tokens ?? 0,

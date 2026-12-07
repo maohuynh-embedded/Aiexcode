@@ -1,0 +1,157 @@
+// Agent mode: pure rules (no vscode import) so they can be tested.
+import type { AgentMessage, ToolSpec } from "./providers/types";
+
+/** Ask: only answers. Manual: asks before every change or command. Auto: acts, but still asks for risky commands. */
+export type Permission = "ask" | "manual" | "auto";
+
+export const READ_TOOLS = new Set(["list_dir", "read_file", "search_text"]);
+export const WRITE_TOOLS = new Set(["write_file", "edit_file", "make_dir"]);
+
+export const TOOLS: ToolSpec[] = [
+  {
+    name: "list_dir",
+    description: "List files and folders in a directory of the project. Folders end with '/'.",
+    parameters: { type: "object", properties: { path: { type: "string", description: "Directory, relative to the project root ('.' for the root)." } }, required: ["path"] },
+  },
+  {
+    name: "read_file",
+    description: "Read a text file of the project. Lines are numbered. Use start_line/end_line for big files.",
+    parameters: {
+      type: "object",
+      properties: {
+        path: { type: "string" },
+        start_line: { type: "integer", description: "First line, from 1." },
+        end_line: { type: "integer", description: "Last line, inclusive." },
+      },
+      required: ["path"],
+    },
+  },
+  {
+    name: "search_text",
+    description: "Find a text (case-insensitive) in the project's files. Returns path:line: text matches.",
+    parameters: {
+      type: "object",
+      properties: { query: { type: "string" }, glob: { type: "string", description: "Optional file pattern, e.g. src/**/*.ts" } },
+      required: ["query"],
+    },
+  },
+  {
+    name: "write_file",
+    description: "Create a file, or replace a whole file, with the given content. Missing folders are created.",
+    parameters: { type: "object", properties: { path: { type: "string" }, content: { type: "string" } }, required: ["path", "content"] },
+  },
+  {
+    name: "edit_file",
+    description: "Replace one exact piece of text in a file. old_text must appear exactly once; include enough lines to make it unique.",
+    parameters: {
+      type: "object",
+      properties: { path: { type: "string" }, old_text: { type: "string" }, new_text: { type: "string" } },
+      required: ["path", "old_text", "new_text"],
+    },
+  },
+  {
+    name: "make_dir",
+    description: "Create a folder (and its parents).",
+    parameters: { type: "object", properties: { path: { type: "string" } }, required: ["path"] },
+  },
+  {
+    name: "run_command",
+    description: "Run a non-interactive shell command in the project root (build, test, git status, mkdir...). Returns exit code and output.",
+    parameters: { type: "object", properties: { command: { type: "string" } }, required: ["command"] },
+  },
+];
+
+/** Commands that always need the user's yes, even in Auto. */
+const RISKY = [
+  /\brm\s+(-[a-z]*[rf][a-z]*\s+)+/i,
+  /\bsudo\b/,
+  /\bgit\s+(push|reset\s+--hard|clean\s+-[a-z]*f|checkout\s+--\s|rebase|commit\s+--amend|branch\s+-D)/i,
+  /\b(npm|yarn|pnpm)\s+publish\b/i,
+  /\bvsce\s+publish\b/i,
+  /\b(curl|wget)\b[^|]*\|\s*(ba|z)?sh\b/i,
+  /\bchmod\s+(-R\s+)?777\b/,
+  /\b(mkfs|dd\s+if=|shutdown|reboot|kill\s+-9|killall)\b/i,
+  />\s*\/(etc|usr|bin|System)\//,
+  /\b(drop\s+database|drop\s+table|truncate\s+table)\b/i,
+];
+
+export function isRiskyCommand(cmd: string): boolean {
+  return RISKY.some((r) => r.test(cmd));
+}
+
+/** Whether a tool call needs the user's approval. `always` holds the tools the user allowed for the rest of the chat. */
+export function needsApproval(perm: Permission, tool: string, args: Record<string, unknown>, always: Set<string>): boolean {
+  if (READ_TOOLS.has(tool)) return false;
+  if (tool === "run_command" && isRiskyCommand(String(args.command ?? ""))) return true;
+  if (perm === "auto") return false;
+  return !always.has(tool);
+}
+
+/** Checks the arguments a model sent against the tool's required fields. Returns an error text, or "". */
+export function checkArgs(tool: string, args: Record<string, unknown>): string {
+  const spec = TOOLS.find((t) => t.name === tool);
+  if (!spec) return `Unknown tool: ${tool}`;
+  if ("_invalid" in args) return `Arguments are not valid JSON: ${String(args._invalid).slice(0, 200)}`;
+  for (const k of spec.parameters.required ?? []) {
+    if (args[k] === undefined || args[k] === null) return `Missing argument "${k}" for ${tool}`;
+    const type = (spec.parameters.properties[k] as { type?: string }).type;
+    if (type === "string" && typeof args[k] !== "string") return `Argument "${k}" of ${tool} must be a string`;
+  }
+  return "";
+}
+
+/** Keeps the start and end of a long output. */
+export function clip(text: string, max = 8000): string {
+  if (text.length <= max) return text;
+  const head = Math.floor(max * 0.6);
+  return `${text.slice(0, head)}\n...[${text.length - max} characters cut]...\n${text.slice(text.length - (max - head))}`;
+}
+
+/** Replaces exactly one occurrence. Returns undefined with a reason when it is missing or not unique. */
+export function replaceOnce(text: string, oldText: string, newText: string): { text?: string; error?: string } {
+  if (!oldText) return { error: "old_text is empty" };
+  const first = text.indexOf(oldText);
+  if (first < 0) {
+    // Models often get line endings or trailing spaces wrong: try again ignoring \r.
+    const t2 = text.replace(/\r\n/g, "\n");
+    const o2 = oldText.replace(/\r\n/g, "\n");
+    const i2 = t2.indexOf(o2);
+    if (i2 >= 0 && t2.indexOf(o2, i2 + 1) < 0) return { text: t2.slice(0, i2) + newText + t2.slice(i2 + o2.length) };
+    return { error: "old_text was not found in the file. Read the file again and copy the exact text." };
+  }
+  if (text.indexOf(oldText, first + 1) >= 0) return { error: "old_text appears more than once. Include more surrounding lines." };
+  return { text: text.slice(0, first) + newText + text.slice(first + oldText.length) };
+}
+
+/** Shortens old tool outputs so a long run fits the model's context. Keeps the last `keep` tool results whole. */
+export function trimHistory(messages: AgentMessage[], maxChars: number, keep = 4): AgentMessage[] {
+  const size = () => messages.reduce((n, m) => n + m.content.length, 0);
+  if (size() <= maxChars) return messages;
+  const toolIdx = messages.map((m, i) => (m.role === "tool" ? i : -1)).filter((i) => i >= 0);
+  const out = [...messages];
+  for (const i of toolIdx.slice(0, Math.max(0, toolIdx.length - keep))) {
+    const m = out[i] as Extract<AgentMessage, { role: "tool" }>;
+    if (m.content.length > 300) out[i] = { ...m, content: m.content.slice(0, 200) + "\n...[old output trimmed]" };
+    if (out.reduce((n, x) => n + x.content.length, 0) <= maxChars) break;
+  }
+  return out;
+}
+
+/** One-line summary of a tool call for the chat card. */
+export function describeCall(tool: string, args: Record<string, unknown>): string {
+  const p = String(args.path ?? "");
+  switch (tool) {
+    case "list_dir":
+      return p || ".";
+    case "read_file":
+      return args.start_line ? `${p}:${args.start_line}-${args.end_line ?? ""}` : p;
+    case "search_text":
+      return `"${String(args.query ?? "")}"${args.glob ? ` in ${args.glob}` : ""}`;
+    case "write_file":
+      return `${p} (${String(args.content ?? "").split("\n").length} lines)`;
+    case "run_command":
+      return String(args.command ?? "");
+    default:
+      return p;
+  }
+}

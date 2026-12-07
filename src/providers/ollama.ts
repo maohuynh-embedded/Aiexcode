@@ -1,4 +1,5 @@
-import { ChatMessage, ChatOptions, ChatResult, CompleteOptions, stripThinking, fetchJson, joinUrl, ModelInfo, parseParams, postRaw, Provider, readLines } from "./types";
+import {
+  AgentMessage, newCallId, parseArgs, ToolChatResult, ToolSpec, ToolCall, ChatMessage, ChatOptions, ChatResult, CompleteOptions, stripThinking, fetchJson, joinUrl, ModelInfo, parseParams, postRaw, Provider, readLines } from "./types";
 
 interface TagsResponse {
   models: { name: string; size?: number; details?: { parameter_size?: string; quantization_level?: string } }[];
@@ -87,5 +88,55 @@ export class OllamaProvider implements Provider {
       last = chunk;
     }
     return { text: stripThinking(text), inputTokens: last.prompt_eval_count, outputTokens: last.eval_count };
+  }
+
+  async chatTools(model: string, messages: AgentMessage[], tools: ToolSpec[], opts: ChatOptions = {}): Promise<ToolChatResult> {
+    const wire = messages.map((m) => {
+      if (m.role === "assistant") {
+        return {
+          role: "assistant",
+          content: m.content,
+          ...(m.toolCalls?.length ? { tool_calls: m.toolCalls.map((c) => ({ function: { name: c.name, arguments: c.args } })) } : {}),
+        };
+      }
+      if (m.role === "tool") return { role: "tool", content: m.content, tool_name: m.name };
+      return { role: m.role, content: m.content };
+    });
+    const res = await postRaw(
+      joinUrl(this.baseUrl, "/api/chat"),
+      {
+        model,
+        messages: wire,
+        tools: tools.map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.parameters } })),
+        stream: true,
+        ...(opts.noThinking ? { think: false } : {}),
+        options: { num_ctx: opts.contextTokens ?? 16384, ...(opts.maxTokens ? { num_predict: opts.maxTokens } : {}) },
+      },
+      opts.signal,
+    );
+    let text = "";
+    let last: ChatChunk = {};
+    const calls: ToolCall[] = [];
+    for await (const line of readLines(res)) {
+      const chunk = JSON.parse(line) as ChatChunk & { message?: { tool_calls?: { function?: { name?: string; arguments?: unknown } }[] } };
+      if (chunk.error) throw new Error(chunk.error);
+      const piece = chunk.message?.content ?? "";
+      if (piece) {
+        text += piece;
+        opts.onToken?.(piece);
+      }
+      for (const c of chunk.message?.tool_calls ?? []) {
+        if (c.function?.name) calls.push({ id: newCallId(), name: c.function.name, args: parseArgs(c.function.arguments) });
+      }
+      last = chunk;
+    }
+    const done = (last as { done_reason?: string }).done_reason;
+    return {
+      text: stripThinking(text),
+      toolCalls: calls,
+      stop: calls.length ? "tools" : done === "length" ? "max_tokens" : "end",
+      inputTokens: last.prompt_eval_count,
+      outputTokens: last.eval_count,
+    };
   }
 }

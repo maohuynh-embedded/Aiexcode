@@ -3,18 +3,26 @@ import { answerLang, AnswerSink, AssistantDeps, gather, Mode, pickSkills, runJob
 import { t } from "./i18n";
 import { ChatMessage } from "./providers/types";
 import { systemPrompt } from "./router";
-import { applyWithDiff, ApplyTarget } from "./apply";
+import { applyWithDiff, ApplyTarget, resolveWorkspacePath, runInTerminal, writeFileWithDiff } from "./apply";
+import { sameLanguage } from "./textUtil";
+import { AgentUI, Decision, runAgent } from "./agent";
+import type { Permission } from "./agentCore";
 
 type FromWebview =
   | { type: "ready" }
-  | { type: "send"; text: string; mode: Mode; includeContext: boolean }
+  | { type: "send"; text: string; mode: Mode; includeContext: boolean; permission?: Permission }
+  | { type: "setPermission"; permission: Permission }
+  | { type: "approval"; id: string; decision: Decision }
+  | { type: "approvalDiff"; id: string }
   | { type: "stop" }
   | { type: "newChat" }
   | { type: "history" }
   | { type: "copy"; code: string }
   | { type: "insert"; code: string }
   | { type: "replace"; code: string }
-  | { type: "apply"; code: string; answer: number }
+  | { type: "apply"; code: string; answer: number; lang: string }
+  | { type: "applyFile"; code: string; answer: number; path: string }
+  | { type: "run"; code: string }
   | { type: "newFile"; code: string; lang: string }
   | { type: "command"; id: string }
   | { type: "setMode"; mode: Mode };
@@ -23,7 +31,8 @@ type FromWebview =
 type Item =
   | { kind: "user"; text: string; context?: string }
   | { kind: "ai"; location: "local" | "online"; model: string; reason?: string; skills?: string[]; text: string; note?: string }
-  | { kind: "error"; message: string };
+  | { kind: "error"; message: string }
+  | { kind: "tool"; id: string; name: string; summary: string; ok?: boolean; output?: string };
 
 interface Session {
   id: string;
@@ -47,7 +56,7 @@ function nonce(): string {
 }
 
 /** Sidebar chat, like Copilot Chat: conversation, streamed markdown, code-block actions. */
-export class ChatView implements vscode.WebviewViewProvider, AnswerSink {
+export class ChatView implements vscode.WebviewViewProvider, AnswerSink, AgentUI {
   static readonly id = "localAiRouter.chat";
   private view?: vscode.WebviewView;
   private ready = false;
@@ -62,6 +71,36 @@ export class ChatView implements vscode.WebviewViewProvider, AnswerSink {
   private targets = new Map<number, ApplyTarget>();
   private nextAnswer = 1;
   private session: Session = ChatView.emptySession();
+  /** Pending approvals of the agent, by tool call id. */
+  private approvals = new Map<string, { resolve: (d: Decision) => void; diff?: () => Promise<void> }>();
+  /** Tools allowed with "Always" in this chat. */
+  private always = new Set<string>();
+
+  get permission(): Permission {
+    return this.ctx.globalState.get<Permission>("localAiRouter.chatPermission", "ask");
+  }
+
+  // ── AgentUI ──
+  toolStart(id: string, name: string, summary: string): void {
+    this.session.items.push({ kind: "tool", id, name, summary });
+    this.post({ type: "tool", id, name, summary });
+  }
+  toolEnd(id: string, ok: boolean, output: string): void {
+    const it = this.session.items.find((x) => x.kind === "tool" && x.id === id) as Extract<Item, { kind: "tool" }> | undefined;
+    if (it) Object.assign(it, { ok, output: output.slice(0, 4000) });
+    this.post({ type: "toolEnd", id, ok, output });
+  }
+  approve(id: string, title: string, detail: string, diff?: () => Promise<void>): Promise<Decision> {
+    return new Promise((resolve) => {
+      this.approvals.set(id, { resolve, diff });
+      this.post({ type: "approval", id, title, detail, hasDiff: Boolean(diff) });
+      if (diff && vscode.workspace.getConfiguration("localAiRouter").get<boolean>("agent.openDiffOnApproval", true)) void diff();
+    });
+  }
+  private denyAllPending(): void {
+    for (const [, a] of this.approvals) a.resolve("deny");
+    this.approvals.clear();
+  }
 
   private static emptySession(): Session {
     return { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), title: "", updated: Date.now(), items: [], history: [] };
@@ -82,6 +121,8 @@ export class ChatView implements vscode.WebviewViewProvider, AnswerSink {
 
   private startNewSession(): void {
     this.current?.ctrl.abort();
+    this.denyAllPending();
+    this.always.clear();
     void this.saveSession();
     this.session = ChatView.emptySession();
     this.history = [];
@@ -174,6 +215,9 @@ export class ChatView implements vscode.WebviewViewProvider, AnswerSink {
       insert: t("Insert"),
       replace: t("Replace selection"),
       apply: t("Apply"),
+      applyFileTitle: t("Show a diff, then create or update {0}"),
+      run: t("Run"),
+      runTitle: t("Run in the AI Router terminal (asks first)"),
       applyTitle: t("Show a diff, then write this code into the file you asked about"),
       applied: t("Applied"),
       newFile: t("New file"),
@@ -186,6 +230,18 @@ export class ChatView implements vscode.WebviewViewProvider, AnswerSink {
       refactor: t("Refactor"),
       thinking: t("Working..."),
       skills: t("Skills"),
+      permAsk: t("Ask"),
+      permManual: t("Manual"),
+      permAuto: t("Auto-run"),
+      permAskTitle: t("Ask: only answers, changes nothing (Shift+Tab to switch)"),
+      permManualTitle: t("Manual: the AI works on files and commands, asking before each change (Shift+Tab to switch)"),
+      permAutoTitle: t("Auto: the AI edits files and runs commands by itself; risky commands still ask (Shift+Tab to switch)"),
+      allow: t("Allow"),
+      always: t("Always allow in this chat"),
+      deny: t("Deny"),
+      viewDiff: t("View diff"),
+      allowed: t("Allowed"),
+      denied: t("Denied"),
       untitled: t("Untitled"),
       history: t("Conversation history"),
       local2: t("Local"),
@@ -196,14 +252,27 @@ export class ChatView implements vscode.WebviewViewProvider, AnswerSink {
     switch (m.type) {
       case "ready":
         this.ready = true;
-        this.view?.webview.postMessage({ type: "init", strings: this.strings(), mode: this.mode, context: gather(false)?.label ?? "", skills: this.skillList(), title: this.session.title });
+        this.view?.webview.postMessage({ type: "init", strings: this.strings(), mode: this.mode, context: gather(false)?.label ?? "", skills: this.skillList(), title: this.session.title, permission: this.permission });
         for (const q of this.queue.splice(0)) this.view?.webview.postMessage(q);
         this.waiters.splice(0).forEach((w) => w());
         return;
       case "send":
-        return this.send(m.text, m.mode, m.includeContext);
+        return this.send(m.text, m.mode, m.includeContext, m.permission ?? "ask");
       case "stop":
         this.current?.ctrl.abort();
+        this.denyAllPending();
+        return;
+      case "setPermission":
+        await this.ctx.globalState.update("localAiRouter.chatPermission", m.permission);
+        return;
+      case "approval": {
+        const a = this.approvals.get(m.id);
+        this.approvals.delete(m.id);
+        a?.resolve(m.decision);
+        return;
+      }
+      case "approvalDiff":
+        await this.approvals.get(m.id)?.diff?.();
         return;
       case "newChat":
         this.startNewSession();
@@ -237,10 +306,32 @@ export class ChatView implements vscode.WebviewViewProvider, AnswerSink {
           vscode.window.showWarningMessage(t("This answer is not linked to a file. Use Insert or Replace selection."));
           return;
         }
+        const doc = await vscode.workspace.openTextDocument(target.uri);
+        if (m.lang && !sameLanguage(m.lang, doc.languageId)) {
+          vscode.window.showWarningMessage(
+            t("This block is {0}, but {1} is {2}. Not applied: use New file or Copy.", m.lang, vscode.workspace.asRelativePath(target.uri), doc.languageId),
+          );
+          this.post({ type: "applied", answer: m.answer, ok: false });
+          return;
+        }
         const ok = await applyWithDiff(target, m.code);
         this.post({ type: "applied", answer: m.answer, ok });
         return;
       }
+      case "applyFile": {
+        const uri = resolveWorkspacePath(m.path);
+        if (!uri) {
+          vscode.window.showWarningMessage(t("{0} is outside the open workspace, so it was not written.", m.path));
+          this.post({ type: "applied", answer: m.answer, ok: false });
+          return;
+        }
+        const ok = await writeFileWithDiff(uri, m.code.endsWith("\n") ? m.code : m.code + "\n");
+        this.post({ type: "applied", answer: m.answer, ok });
+        return;
+      }
+      case "run":
+        await runInTerminal(m.code);
+        return;
       case "newFile": {
         const doc = await vscode.workspace.openTextDocument({ content: m.code, language: m.lang || undefined });
         await vscode.window.showTextDocument(doc);
@@ -252,7 +343,7 @@ export class ChatView implements vscode.WebviewViewProvider, AnswerSink {
     }
   }
 
-  private async send(text: string, mode: Mode, includeContext: boolean): Promise<void> {
+  private async send(text: string, mode: Mode, includeContext: boolean, permission: Permission = "ask"): Promise<void> {
     if (!this.deps || this.busy || !text.trim()) return;
     const g = includeContext ? gather(false) : undefined;
     this.user(text, g?.label, g?.target);
@@ -267,7 +358,18 @@ export class ChatView implements vscode.WebviewViewProvider, AnswerSink {
     };
     this.busy = true;
     try {
-      const answer = await runJob(this.deps, this, job, { mode, files: g?.files ?? [], multiFile: false });
+      const answer =
+        permission === "ask"
+          ? await runJob(this.deps, this, job, { mode, files: g?.files ?? [], multiFile: false })
+          : await runAgent(this.deps, this, this, {
+              question: picked.question,
+              context: g?.context ?? "",
+              history: job.history,
+              skills: picked.skills,
+              mode,
+              permission,
+              always: this.always,
+            });
       const userTurn = (g ? `${text}\n\n${g.context}` : text).slice(0, MAX_HISTORY_CHARS);
       if (answer) this.history.push({ role: "user", content: userTurn }, { role: "assistant", content: answer.slice(0, MAX_HISTORY_CHARS) });
     } finally {

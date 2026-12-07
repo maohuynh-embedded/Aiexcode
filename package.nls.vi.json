@@ -76,5 +76,10 @@
   "chat.cmd.analyze": "Tìm vấn đề và lỗi",
   "chat.cmd.comment": "Thêm comment / tài liệu",
   "command.applyCode": "Áp dụng code (xem diff trước)",
-  "command.newFileFromCode": "Mở code trong file mới"
+  "command.newFileFromCode": "Mở code trong file mới",
+  "config.agent.maxSteps": "Số bước tối đa (số lần gọi model) trong một lần chạy agent.",
+  "config.agent.localModel": "Model local dùng cho agent (phải gọi được tool). Để trống: model lớn nhất gọi được tool.",
+  "config.agent.localContextTokens": "Cửa sổ ngữ cảnh xin server local ở chế độ agent (num_ctx của Ollama). Càng lớn càng tốn RAM.",
+  "config.agent.commandTimeoutSec": "Số giây trước khi lệnh agent chạy bị dừng.",
+  "config.agent.openDiffOnApproval": "Ở chế độ Manual, mở diff thay đổi file ngay khi agent hỏi."
 }

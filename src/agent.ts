@@ -1,0 +1,323 @@
+// Agent mode: the AI reads and changes files and runs commands in the workspace, like Claude Code.
+import { exec } from "child_process";
+import * as os from "os";
+import * as vscode from "vscode";
+import { previewDiff, resolveWorkspacePath, writeFileWithDiff } from "./apply";
+import { answerLang, AnswerSink, AssistantDeps, checkBudget, prices } from "./assistant";
+import {
+  checkArgs, clip, describeCall, needsApproval, Permission, replaceOnce, TOOLS, trimHistory,
+} from "./agentCore";
+import { t } from "./i18n";
+import { findSecrets, isIgnored, redactSecrets } from "./privacy";
+import { AgentMessage, ChatMessage, estimateTokens, Provider } from "./providers/types";
+import { LocalCandidate } from "./router";
+import { renderSkills, Skill } from "./skillsCore";
+import { fmtTokens } from "./usage";
+
+export type Decision = "allow" | "always" | "deny";
+
+/** What the chat shows while the agent works. */
+export interface AgentUI {
+  toolStart(id: string, name: string, summary: string): void;
+  toolEnd(id: string, ok: boolean, output: string): void;
+  /** Asks the user; `diff` opens the proposed change in the editor. */
+  approve(id: string, title: string, detail: string, diff?: () => Promise<void>): Promise<Decision>;
+}
+
+export interface AgentRequest {
+  question: string;
+  context: string;
+  history: ChatMessage[];
+  skills: Skill[];
+  mode: "auto" | "local" | "online";
+  permission: Exclude<Permission, "ask">;
+  /** Tools the user allowed with "Always" in this chat. */
+  always: Set<string>;
+}
+
+function cfg() {
+  return vscode.workspace.getConfiguration("localAiRouter");
+}
+
+/** Best local model for tool calling: tool-capable, biggest first. */
+export function pickAgentLocal(cands: LocalCandidate[]): LocalCandidate | undefined {
+  const pinned = cfg().get<string>("agent.localModel", "");
+  const ok = cands.filter((c) => !c.profile.isEmbedding && c.profile.tools && c.provider.chatTools);
+  if (pinned) {
+    const p = ok.find((c) => c.profile.modelId === pinned || c.profile.key === pinned);
+    if (p) return p;
+  }
+  return ok.sort((a, b) => (b.profile.paramsB ?? 0) - (a.profile.paramsB ?? 0))[0];
+}
+
+function systemPrompt(root: string, lang: string): string {
+  return [
+    "You are the coding agent of AI Router, working inside VS Code on the user's project.",
+    `Project root: ${root}. OS: ${os.platform()}. Shell commands run in the project root.`,
+    "Use the tools to look at and change the project yourself: do not print code for the user to copy, and do not ask the user to run commands you can run.",
+    "Paths are relative to the project root. Read a file before editing it. Use edit_file for small changes and write_file for new files or full rewrites.",
+    "Keep commands non-interactive (no editors, no prompts). Do not delete files or push to git unless the user asked.",
+    "If a tool fails, read the error and try another way. When the task is done, reply with a short summary of what you changed and how to check it.",
+    lang === "vi" ? "Write your replies in Vietnamese." : "Write your replies in English.",
+  ].join("\n");
+}
+
+function runShell(command: string, cwd: string, signal: AbortSignal): Promise<{ code: number; out: string }> {
+  return new Promise((resolve) => {
+    const child = exec(
+      command,
+      { cwd, timeout: cfg().get<number>("agent.commandTimeoutSec", 120) * 1000, maxBuffer: 4 * 1024 * 1024, env: { ...process.env, CI: "1" } },
+      (err, stdout, stderr) => {
+        const raw = err ? (err as { code?: unknown }).code : 0;
+        resolve({ code: typeof raw === "number" ? raw : err ? 1 : 0, out: (stdout + (stderr ? `\n${stderr}` : "")).trim() });
+      },
+    );
+    signal.addEventListener("abort", () => child.kill());
+  });
+}
+
+const dec = new TextDecoder();
+
+async function readText(uri: vscode.Uri): Promise<string> {
+  const open = vscode.workspace.textDocuments.find((d) => d.uri.toString() === uri.toString());
+  return open ? open.getText() : dec.decode(await vscode.workspace.fs.readFile(uri));
+}
+
+/** Runs the agent loop in the chat. Returns the final text for the chat history. */
+export async function runAgent(deps: AssistantDeps, sink: AnswerSink, ui: AgentUI, req: AgentRequest): Promise<string> {
+  const root = vscode.workspace.workspaceFolders?.[0];
+  if (!root) {
+    sink.fail(t("Open a folder first: the agent works inside the open workspace."));
+    return "";
+  }
+
+  // 1. Pick the model.
+  const local = req.mode === "online" ? undefined : pickAgentLocal(deps.locals());
+  const claudeOk = req.mode !== "local" && (await deps.claude.hasKey());
+  let provider: Provider;
+  let model: string;
+  let reason: string;
+  let online = false;
+  if (local) {
+    provider = local.provider;
+    model = local.profile.modelId;
+    reason = t("Agent runs locally on {0} (no Claude tokens)", model);
+  } else if (claudeOk) {
+    provider = deps.claude;
+    model = cfg().get<string>("claude.model", "claude-opus-5-5");
+    online = true;
+    reason = req.mode === "online" ? t("You chose Claude") : t("No local model that can use tools, so Claude is used");
+  } else {
+    sink.fail(
+      req.mode === "local"
+        ? t("No local model that can use tools. Pull one, e.g. qwen3 or llama3.1, or switch to Claude.")
+        : t("No model that can use tools: run a local one (qwen3, llama3.1...) or sign in to Claude."),
+    );
+    return "";
+  }
+
+  if (online && cfg().get<boolean>("confirmOnline", true)) {
+    const go = t("Start");
+    const ok = await vscode.window.showInformationMessage(
+      t("The agent will use Claude. Each step sends the conversation again (cached input is cheaper). Start?"),
+      { modal: true },
+      go,
+    );
+    if (ok !== go) {
+      sink.fail(t("Cancelled"));
+      return "";
+    }
+  }
+
+  const ignore = await deps.ignorePatterns(root);
+  const skills = renderSkills(req.skills, cfg().get<number>(online ? "skills.maxTokensOnline" : "skills.maxTokensLocal", online ? 6000 : 1500));
+  const system = systemPrompt(root.uri.fsPath, answerLang()) + (skills ? `\n\n${skills}` : "");
+  let user = req.context ? `${req.question}\n\n${req.context}` : req.question;
+  if (online && findSecrets(user).length) user = redactSecrets(user);
+  let messages: AgentMessage[] = [{ role: "system", content: system }, ...req.history, { role: "user", content: user }];
+
+  const signal = sink.begin({ location: online ? "online" : "local", model, reason, skills: req.skills.map((s) => s.name) });
+  const ctxTokens = online ? 180_000 : Math.min(local?.profile.contextLength ?? 16384, cfg().get<number>("agent.localContextTokens", 32768));
+  const maxSteps = cfg().get<number>("agent.maxSteps", 25);
+  const started = Date.now();
+  let totalIn = 0;
+  let totalOut = 0;
+  let finalText = "";
+  let changed = 0;
+
+  const relOf = (uri: vscode.Uri) => vscode.workspace.asRelativePath(uri, false);
+  const isPrivate = (uri: vscode.Uri) => isIgnored(relOf(uri), ignore);
+
+  // 2. One tool call.
+  const runTool = async (name: string, args: Record<string, unknown>): Promise<{ ok: boolean; out: string }> => {
+    const bad = checkArgs(name, args);
+    if (bad) return { ok: false, out: bad };
+    const path = String(args.path ?? ".");
+    const uri = name === "run_command" || name === "search_text" ? root.uri : resolveWorkspacePath(path);
+    if (!uri) return { ok: false, out: t("{0} is outside the open workspace.", path) };
+    if (online && name === "read_file" && isPrivate(uri)) {
+      return { ok: false, out: t("{0} is listed in .aiignore and is never sent to Claude.", relOf(uri)) };
+    }
+    switch (name) {
+      case "list_dir": {
+        const entries = await vscode.workspace.fs.readDirectory(uri);
+        const isDir = (ty: vscode.FileType) => (ty & vscode.FileType.Directory ? 1 : 0);
+        const list = entries
+          .filter(([n]) => n !== ".git" && n !== "node_modules")
+          .sort(([a, ta], [b, tb]) => isDir(tb) - isDir(ta) || a.localeCompare(b))
+          .slice(0, 300)
+          .map(([n, ty]) => (isDir(ty) ? n + "/" : n));
+        return { ok: true, out: list.join("\n") || "(empty)" };
+      }
+      case "read_file": {
+        const lines = (await readText(uri)).split("\n");
+        const from = Math.max(1, Number(args.start_line ?? 1));
+        const to = Math.min(lines.length, Number(args.end_line ?? lines.length));
+        const body = lines.slice(from - 1, to).map((l, i) => `${String(from + i).padStart(4)}  ${l}`).join("\n");
+        return { ok: true, out: clip(body, 40000) + (to < lines.length ? `\n[${lines.length} lines in total]` : "") };
+      }
+      case "search_text": {
+        const q = String(args.query).toLowerCase();
+        const files = await vscode.workspace.findFiles(String(args.glob || "**/*"), "**/{node_modules,.git,dist,out,build,.next}/**", 3000);
+        const hits: string[] = [];
+        for (const f of files) {
+          if (hits.length >= 100) break;
+          if (online && isPrivate(f)) continue;
+          try {
+            const st = await vscode.workspace.fs.stat(f);
+            if (st.size > 512 * 1024) continue;
+            const text = await readText(f);
+            if (text.includes("\u0000")) continue;
+            text.split("\n").forEach((l, i) => {
+              if (hits.length < 100 && l.toLowerCase().includes(q)) hits.push(`${relOf(f)}:${i + 1}: ${l.trim().slice(0, 200)}`);
+            });
+          } catch {
+            // unreadable: skip
+          }
+        }
+        return { ok: true, out: hits.join("\n") || t("No matches.") };
+      }
+      case "make_dir":
+        await vscode.workspace.fs.createDirectory(uri);
+        changed++;
+        return { ok: true, out: `Created ${relOf(uri)}/` };
+      case "write_file": {
+        const ok = await writeFileWithDiff(uri, String(args.content), false);
+        if (ok) changed++;
+        return { ok, out: ok ? `Wrote ${relOf(uri)}` : "Write failed" };
+      }
+      case "edit_file": {
+        let text: string;
+        try {
+          text = await readText(uri);
+        } catch {
+          return { ok: false, out: `${relOf(uri)} does not exist. Use write_file to create it.` };
+        }
+        const r = replaceOnce(text, String(args.old_text), String(args.new_text));
+        if (r.text === undefined) return { ok: false, out: r.error ?? "edit failed" };
+        const ok = await writeFileWithDiff(uri, r.text, false);
+        if (ok) changed++;
+        return { ok, out: ok ? `Edited ${relOf(uri)}` : "Edit failed" };
+      }
+      case "run_command": {
+        const r = await runShell(String(args.command), root.uri.fsPath, signal);
+        return { ok: r.code === 0, out: `exit code ${r.code}\n${clip(r.out)}` };
+      }
+    }
+    return { ok: false, out: `Unknown tool ${name}` };
+  };
+
+  // Proposed new content, for the Diff button of an approval.
+  const proposed = async (name: string, args: Record<string, unknown>): Promise<{ uri: vscode.Uri; text: string } | undefined> => {
+    const uri = resolveWorkspacePath(String(args.path ?? ""));
+    if (!uri) return undefined;
+    if (name === "write_file") return { uri, text: String(args.content ?? "") };
+    if (name === "edit_file") {
+      try {
+        const r = replaceOnce(await readText(uri), String(args.old_text ?? ""), String(args.new_text ?? ""));
+        return r.text !== undefined ? { uri, text: r.text } : undefined;
+      } catch {
+        return undefined;
+      }
+    }
+    return undefined;
+  };
+
+  // 3. The loop.
+  try {
+    for (let step = 1; step <= maxSteps; step++) {
+      if (signal.aborted) break;
+      messages = trimHistory(messages, ctxTokens * 3);
+      if (online) {
+        const est = estimateTokens(messages.map((m) => m.content).join("\n")) + 2000;
+        if (!(await checkBudget(est, deps))) {
+          sink.fail(t("Stopped: token budget"));
+          return finalText;
+        }
+      }
+      if (step > 1) sink.status(t("Step {0}...", step));
+      const res = await provider.chatTools!(model, messages, TOOLS, {
+        signal,
+        onToken: (s) => sink.append(s),
+        maxTokens: online ? 32000 : 8192,
+        contextTokens: ctxTokens,
+      });
+      totalIn += res.inputTokens ?? 0;
+      totalOut += res.outputTokens ?? 0;
+      if (online) await deps.usage.recordClaude(res.inputTokens ?? 0, res.outputTokens ?? 0, res.cachedInputTokens ?? 0);
+      else await deps.usage.recordLocal(res.inputTokens ?? 0, res.outputTokens ?? 0);
+      if (res.text.trim()) finalText = res.text;
+
+      if (res.stop === "refusal") {
+        sink.fail(t("Claude declined this request."));
+        return finalText;
+      }
+      if (!res.toolCalls.length) break;
+      if (res.stop === "max_tokens") {
+        sink.fail(t("The model stopped in the middle of a tool call (output limit). Try a smaller step."));
+        return finalText;
+      }
+      messages.push({ role: "assistant", content: res.text, toolCalls: res.toolCalls, raw: res.raw });
+
+      for (const call of res.toolCalls) {
+        const summary = describeCall(call.name, call.args);
+        ui.toolStart(call.id, call.name, summary);
+        let result: { ok: boolean; out: string };
+        const run = () => runTool(call.name, call.args).catch((err) => ({ ok: false, out: err instanceof Error ? err.message : String(err) }));
+        if (signal.aborted) result = { ok: false, out: "Stopped by the user" };
+        else if (needsApproval(req.permission, call.name, call.args, req.always)) {
+          const diff = await proposed(call.name, call.args);
+          const decision = await ui.approve(call.id, t("Allow {0}?", call.name), summary, diff ? () => previewDiff(diff.uri, diff.text) : undefined);
+          if (decision === "always") req.always.add(call.name);
+          result = decision === "deny" ? { ok: false, out: "The user declined this action. Do not retry it; ask or choose another way." } : await run();
+        } else {
+          result = await run();
+        }
+        let out = result.out;
+        if (online && findSecrets(out).length) out = redactSecrets(out);
+        ui.toolEnd(call.id, result.ok, clip(result.out, 4000));
+        messages.push({ role: "tool", toolCallId: call.id, name: call.name, content: out, isError: !result.ok });
+      }
+      if (step === maxSteps) sink.status(t("Reached the step limit ({0}).", maxSteps));
+    }
+  } catch (err) {
+    const aborted = err instanceof Error && (err.name === "AbortError" || err.name === "APIUserAbortError");
+    if (aborted) {
+      sink.end(t("Stopped"));
+      return finalText;
+    }
+    sink.fail(t("Agent error: {0}", err instanceof Error ? err.message : String(err)));
+    return finalText;
+  }
+
+  const secs = ((Date.now() - started) / 1000).toFixed(1);
+  const files = changed ? t(" · {0} changes", changed) : "";
+  if (online) {
+    const p = prices();
+    const cost = (totalIn * p.inputPerMTok + totalOut * p.outputPerMTok) / 1e6;
+    sink.end(t("{0} s · {1} in / {2} out · ≤ ~${3}", secs, fmtTokens(totalIn), fmtTokens(totalOut), cost.toFixed(4)) + files);
+  } else {
+    sink.end(t("{0} s · local, no Claude tokens used", secs) + files);
+  }
+  return finalText;
+}

@@ -1,4 +1,4 @@
-# Local AI Router (preview 0.8.0)
+# Local AI Router (preview 0.9.0)
 
 **English** · Tiếng Việt: xem file `README.vi.md`
 
@@ -65,6 +65,20 @@ Click the **AI Router** icon in the activity bar → **Chat** (or **Ctrl+Shift+I
 Every code block has buttons: **✓ Apply**, Copy, Insert, Replace selection, New file.
 **Apply** (when the question was about a file or selection) opens a diff of the current code against the AI's version; press **Accept** to write it into the file, or **Discard**. Indentation is kept, and the changed code is selected afterwards so you can undo with Cmd+Z.
 
+## Agent mode (Ask / Manual / Auto-run)
+
+The button at the bottom left of the chat input (or **Shift+Tab**) switches what the AI may do:
+
+- **💬 Ask:** answers only, changes nothing (as before).
+- **✋ Manual:** the AI works like Claude Code: it lists and reads files, creates folders, writes and edits files and runs commands, but asks before each change or command. The card has **Allow**, **Always allow in this chat**, **View diff** and **Deny**. Reading files never asks.
+- **⚡ Auto-run:** the AI does everything by itself. Risky commands (`rm -rf`, `sudo`, `git push`, `curl | sh`, publish...) still ask.
+
+Each step appears as a small card (📄 read_file, ✏️ write_file, ▶ run_command...) that you can open to see the output. The agent only works inside the open folder, never sends `.aiignore` files to Claude and hides secrets it finds.
+
+The agent needs a model that can call tools: a local one such as qwen3, qwen2.5, llama3.1 or gpt-oss (the biggest one is used; pick one with `localAiRouter.agent.localModel`), or Claude. In Auto model mode the local model is used first; Claude is asked once per run and each step counts against the budget.
+
+**Apply buttons:** shell blocks now get **▶ Run** (runs in the AI Router terminal after asking); blocks with a file name above them (or in their first-line comment) get **✓ Apply → file** that creates or updates that file after a diff; folder trees only get Copy. Apply on the attached file refuses a block of another language.
+
 ## VS Code Chat (model picker and @router)
 
 AI Router also works inside VS Code's own Chat view (needs VS Code 1.104 or later):
@@ -128,7 +142,7 @@ UI strings live in `package.nls.json` / `package.nls.vi.json` (commands, setting
 ## Build and test
 ```
 npm install
-npm test          # 33 tests with simulated Ollama, LM Studio, Claude servers
+npm test          # 39 tests with simulated Ollama, LM Studio, Claude servers
 npm run package   # builds the .vsix
 ```
 Try it: open the folder in VS Code, run `npm run build`, press F5, pick "VS Code Extension Development".

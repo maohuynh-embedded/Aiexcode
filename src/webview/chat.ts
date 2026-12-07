@@ -1,9 +1,13 @@
 import { marked, Tokens } from "marked";
+import { BlockInfo, classifyBlocks } from "../textUtil";
 
 declare function acquireVsCodeApi(): { postMessage(m: unknown): void; getState(): any; setState(s: any): void };
 const vscode = acquireVsCodeApi();
 
 type Mode = "auto" | "local" | "online";
+type Permission = "ask" | "manual" | "auto";
+const PERMS: Permission[] = ["ask", "manual", "auto"];
+let permission: Permission = "ask";
 let S: Record<string, string> = {};
 let mode: Mode = "auto";
 let busy = false;
@@ -13,16 +17,32 @@ const app = document.getElementById("app")!;
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
 // Code blocks are kept in a table and referenced by index from their buttons.
-const codes: { code: string; lang: string; answer: number }[] = [];
+const codes: { code: string; lang: string; answer: number; path?: string }[] = [];
 let currentAnswer = 0;
 let currentCanApply = false;
 const renderer = new marked.Renderer();
+// Kind and target file of each block of the answer being painted (see classifyBlocks).
+let blockInfo: BlockInfo[] = [];
 renderer.code = ({ text, lang }: Tokens.Code) => {
-  const i = codes.push({ code: text, lang: lang ?? "", answer: currentAnswer }) - 1;
-  const apply = currentCanApply ? `<button class="primary" data-act="apply" data-i="${i}" title="${esc(S.applyTitle)}">✓ ${esc(S.apply)}</button>` : "";
-  return `<div class="code"><div class="code-bar"><span class="lang">${esc(lang ?? "")}</span>${apply}
-<button data-act="copy" data-i="${i}">${esc(S.copy)}</button><button data-act="insert" data-i="${i}">${esc(S.insert)}</button>
-<button data-act="replace" data-i="${i}">${esc(S.replace)}</button><button data-act="newFile" data-i="${i}">${esc(S.newFile)}</button></div>
+  const info = blockInfo[codes.length - codeBase];
+  const i = codes.push({ code: text, lang: lang ?? "", answer: currentAnswer, path: info?.path }) - 1;
+  const b = (act: string, label: string, cls = "", title = "") =>
+    `<button class="${cls}" data-act="${act}" data-i="${i}"${title ? ` title="${esc(title)}"` : ""}>${label}</button>`;
+  let buttons: string;
+  if (info?.kind === "shell") {
+    buttons = b("run", "▶ " + esc(S.run), "primary", S.runTitle) + b("copy", esc(S.copy));
+  } else if (info?.kind === "plain") {
+    buttons = b("copy", esc(S.copy)) + b("insert", esc(S.insert));
+  } else if (info?.path) {
+    buttons =
+      b("applyFile", "✓ " + esc(S.apply) + " → " + esc(info.path.split("/").pop() ?? info.path), "primary", S.applyFileTitle.replace("{0}", info.path)) +
+      b("copy", esc(S.copy)) + b("insert", esc(S.insert)) + b("newFile", esc(S.newFile));
+  } else {
+    buttons =
+      (currentCanApply ? b("apply", "✓ " + esc(S.apply), "primary", S.applyTitle) : "") +
+      b("copy", esc(S.copy)) + b("insert", esc(S.insert)) + b("replace", esc(S.replace)) + b("newFile", esc(S.newFile));
+  }
+  return `<div class="code"><div class="code-bar"><span class="lang">${esc(lang ?? "")}</span>${buttons}</div>
 <pre><code>${esc(text)}</code></pre></div>`;
 };
 // Never render raw HTML coming from a model.
@@ -31,6 +51,7 @@ marked.use({ renderer, gfm: true, breaks: false });
 
 function md(text: string): string {
   // An unfinished fence while streaming: close it so it renders as code.
+  blockInfo = classifyBlocks(text);
   const fences = (text.match(/^```/gm) ?? []).length;
   return marked.parse(fences % 2 ? text + "\n```" : text, { async: false }) as string;
 }
@@ -48,6 +69,7 @@ app.innerHTML = `
     <textarea id="input" rows="2"></textarea>
     <div class="bar">
       <label class="ctxchip" id="ctxChip"><input type="checkbox" id="inc" checked><span id="ctxLabel"></span></label>
+      <button id="perm" class="perm"></button>
       <span class="spacer"></span>
       <div class="modes" title=""></div>
       <button id="send" class="send"></button>
@@ -130,6 +152,50 @@ function scroll() {
   log.scrollTop = log.scrollHeight;
 }
 
+const permBtn = document.getElementById("perm") as HTMLButtonElement;
+function renderPerm() {
+  const icon = { ask: "💬", manual: "✋", auto: "⚡" }[permission];
+  const key = "perm" + permission[0].toUpperCase() + permission.slice(1);
+  permBtn.textContent = `${icon} ${S[key]}`;
+  permBtn.title = S[key + "Title"];
+  permBtn.className = "perm " + permission;
+}
+function cyclePerm() {
+  permission = PERMS[(PERMS.indexOf(permission) + 1) % PERMS.length];
+  renderPerm();
+  vscode.postMessage({ type: "setPermission", permission });
+}
+
+/** Ends the streamed text before a tool card; the next text goes into a new block below it. */
+function splitAnswer() {
+  if (answerEl) {
+    if (raf) cancelAnimationFrame(raf);
+    raf = 0;
+    paint();
+    answerEl.querySelector(".cursor")?.remove();
+    if (!answerText.trim()) answerBody?.remove();
+  }
+}
+function continueAnswer() {
+  const cont = document.createElement("div");
+  cont.className = "msg ai cont";
+  cont.innerHTML = `<div class="body md"><span class="cursor"></span></div><div class="note"></div>`;
+  log.appendChild(cont);
+  answerEl = cont;
+  answerBody = cont.querySelector(".body") as HTMLElement;
+  answerText = "";
+  codeBase = codes.length;
+}
+
+const TOOL_ICON: Record<string, string> = { list_dir: "📁", read_file: "📄", search_text: "🔎", write_file: "✏️", edit_file: "✏️", make_dir: "📁", run_command: "▶" };
+function toolCard(m: { id: string; name: string; summary: string; ok?: boolean; output?: string }): HTMLElement {
+  const el = document.createElement("details");
+  el.className = "tool" + (m.ok === undefined ? " running" : m.ok ? " ok" : " fail");
+  el.dataset.id = m.id;
+  el.innerHTML = `<summary><span class="ticon">${TOOL_ICON[m.name] ?? "•"}</span><b>${esc(m.name)}</b> <span class="targ">${esc(m.summary)}</span><span class="tstate"></span></summary><pre class="tout">${esc(m.output ?? "")}</pre>`;
+  return el;
+}
+
 function renderModes() {
   modes.title = S.modeTitle;
   modes.innerHTML = (["auto", "local", "online"] as Mode[])
@@ -169,7 +235,7 @@ function send() {
   input.value = "";
   autoGrow();
   setBusy(true);
-  vscode.postMessage({ type: "send", text, mode, includeContext: inc.checked && !!ctxLabel.dataset.has });
+  vscode.postMessage({ type: "send", text, mode, permission, includeContext: inc.checked && !!ctxLabel.dataset.has });
 }
 
 function addUser(text: string, context?: string) {
@@ -220,6 +286,8 @@ function restore(items: any[]) {
       answerEl?.querySelector(".cursor")?.remove();
       if (answerEl) (answerEl.querySelector(".note") as HTMLElement).textContent = it.note ?? "";
       answerEl = answerBody = undefined;
+    } else if (it.kind === "tool") {
+      log.appendChild(toolCard(it));
     } else if (it.kind === "error") {
       const el = document.createElement("div");
       el.className = "msg error";
@@ -263,6 +331,8 @@ window.addEventListener("message", (e) => {
       S = m.strings;
       mode = m.mode;
       skills = m.skills ?? [];
+      permission = m.permission ?? "ask";
+      renderPerm();
       (document.getElementById("history") as HTMLButtonElement).title = S.history;
       (document.getElementById("new") as HTMLButtonElement).title = S.newChat;
       setTitle(m.title);
@@ -278,6 +348,36 @@ window.addEventListener("message", (e) => {
     case "title":
       setTitle(m.title);
       break;
+    case "tool": {
+      pending(false);
+      splitAnswer();
+      log.appendChild(toolCard(m));
+      continueAnswer();
+      scroll();
+      break;
+    }
+    case "toolEnd": {
+      const el = log.querySelector<HTMLElement>(`details.tool[data-id="${CSS.escape(m.id)}"]`);
+      if (el) {
+        el.className = "tool " + (m.ok ? "ok" : "fail");
+        (el.querySelector(".tout") as HTMLElement).textContent = m.output ?? "";
+      }
+      log.querySelector(`.approval[data-id="${CSS.escape(m.id)}"]`)?.remove();
+      break;
+    }
+    case "approval": {
+      const card = document.createElement("div");
+      card.className = "approval";
+      card.dataset.id = m.id;
+      card.innerHTML = `<div class="atitle">${esc(m.title)}</div><code class="adetail">${esc(m.detail)}</code><div class="abtns">
+<button class="primary" data-approve="allow">${esc(S.allow)}</button><button data-approve="always">${esc(S.always)}</button>
+${m.hasDiff ? `<button data-approve="diff">${esc(S.viewDiff)}</button>` : ""}<button data-approve="deny">${esc(S.deny)}</button></div>`;
+      const tool = log.querySelector(`details.tool[data-id="${CSS.escape(m.id)}"]`);
+      if (tool) tool.after(card);
+      else log.appendChild(card);
+      scroll();
+      break;
+    }
     case "restore":
       setTitle(m.title);
       restore(m.items ?? []);
@@ -298,6 +398,7 @@ window.addEventListener("message", (e) => {
       begin(m);
       break;
     case "delta":
+      if (pendingEl) pending(false);
       answerText += m.text;
       if (!raf) raf = requestAnimationFrame(paint);
       break;
@@ -320,7 +421,7 @@ window.addEventListener("message", (e) => {
       break;
     }
     case "applied":
-      document.querySelectorAll<HTMLButtonElement>('button[data-act="apply"][data-pending]').forEach((b) => {
+      document.querySelectorAll<HTMLButtonElement>('button[data-act="apply"][data-pending], button[data-act="applyFile"][data-pending]').forEach((b) => {
         delete b.dataset.pending;
         if (m.ok) {
           b.textContent = "✓ " + S.applied;
@@ -354,6 +455,15 @@ document.addEventListener("click", (e) => {
   if (el.id === "send") return send();
   if (el.id === "new") return vscode.postMessage({ type: "newChat" });
   if (el.id === "history") return vscode.postMessage({ type: "history" });
+  if (el.id === "perm") return cyclePerm();
+  if (el.dataset.approve) {
+    const card = el.closest(".approval") as HTMLElement;
+    if (el.dataset.approve === "diff") return vscode.postMessage({ type: "approvalDiff", id: card.dataset.id });
+    vscode.postMessage({ type: "approval", id: card.dataset.id, decision: el.dataset.approve });
+    card.innerHTML = `<span class="adone">${esc(el.dataset.approve === "deny" ? S.denied : S.allowed)}</span>`;
+    setTimeout(() => card.remove(), 1500);
+    return;
+  }
   if (el.dataset.mode) {
     mode = el.dataset.mode as Mode;
     renderModes();
@@ -364,8 +474,8 @@ document.addEventListener("click", (e) => {
   if (el.dataset.act) {
     const c = codes[Number(el.dataset.i)];
     if (!c) return;
-    vscode.postMessage({ type: el.dataset.act, code: c.code, lang: c.lang, answer: c.answer });
-    if (el.dataset.act === "apply") el.dataset.pending = "1";
+    vscode.postMessage({ type: el.dataset.act, code: c.code, lang: c.lang, answer: c.answer, path: c.path });
+    if (el.dataset.act === "apply" || el.dataset.act === "applyFile") el.dataset.pending = "1";
     if (el.dataset.act === "copy") {
       el.textContent = S.copied;
       setTimeout(() => (el.textContent = S.copy), 1200);
@@ -374,6 +484,11 @@ document.addEventListener("click", (e) => {
 });
 
 input.addEventListener("keydown", (e) => {
+  if (e.key === "Tab" && e.shiftKey) {
+    e.preventDefault();
+    cyclePerm();
+    return;
+  }
   if (!skillMenu.hidden && menuItems.length) {
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();

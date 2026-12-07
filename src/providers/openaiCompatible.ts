@@ -1,4 +1,4 @@
-import { ChatMessage, ChatOptions, ChatResult, CompleteOptions, fimPrompt, stripThinking, fetchJson, joinUrl, ModelInfo, postRaw, Provider, readLines } from "./types";
+import { AgentMessage, newCallId, parseArgs, ToolChatResult, ToolSpec, ToolCall, ChatMessage, ChatOptions, ChatResult, CompleteOptions, fimPrompt, stripThinking, fetchJson, joinUrl, ModelInfo, postRaw, Provider, readLines } from "./types";
 
 interface ModelsResponse {
   data: { id: string; owned_by?: string }[];
@@ -66,5 +66,68 @@ export class OpenAICompatibleProvider implements Provider {
       if (chunk.usage) usage = chunk.usage;
     }
     return { text: stripThinking(text), inputTokens: usage?.prompt_tokens, outputTokens: usage?.completion_tokens };
+  }
+
+  async chatTools(model: string, messages: AgentMessage[], tools: ToolSpec[], opts: ChatOptions = {}): Promise<ToolChatResult> {
+    const wire = messages.map((m) => {
+      if (m.role === "assistant") {
+        return {
+          role: "assistant",
+          content: m.content || null,
+          ...(m.toolCalls?.length
+            ? { tool_calls: m.toolCalls.map((c) => ({ id: c.id, type: "function", function: { name: c.name, arguments: JSON.stringify(c.args) } })) }
+            : {}),
+        };
+      }
+      if (m.role === "tool") return { role: "tool", tool_call_id: m.toolCallId, content: m.content };
+      return { role: m.role, content: m.content };
+    });
+    const res = await postRaw(
+      joinUrl(this.baseUrl, "/v1/chat/completions"),
+      {
+        model,
+        messages: wire,
+        tools: tools.map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.parameters } })),
+        stream: true,
+        stream_options: { include_usage: true },
+        ...(opts.maxTokens ? { max_tokens: opts.maxTokens } : {}),
+      },
+      opts.signal,
+    );
+    let text = "";
+    let usage: StreamChunk["usage"];
+    let finish = "";
+    const parts: { id?: string; name: string; args: string }[] = [];
+    for await (const line of readLines(res)) {
+      if (!line.startsWith("data:")) continue;
+      const data = line.slice(5).trim();
+      if (data === "[DONE]") break;
+      const chunk = JSON.parse(data) as StreamChunk & {
+        choices?: { delta?: { tool_calls?: { index?: number; id?: string; function?: { name?: string; arguments?: string } }[] }; finish_reason?: string | null }[];
+      };
+      const choice = chunk.choices?.[0];
+      const piece = choice?.delta?.content ?? "";
+      if (piece) {
+        text += piece;
+        opts.onToken?.(piece);
+      }
+      for (const d of choice?.delta?.tool_calls ?? []) {
+        const i = d.index ?? parts.length;
+        parts[i] ??= { name: "", args: "" };
+        if (d.id) parts[i].id = d.id;
+        if (d.function?.name) parts[i].name += d.function.name;
+        if (d.function?.arguments) parts[i].args += d.function.arguments;
+      }
+      if (choice?.finish_reason) finish = choice.finish_reason;
+      if (chunk.usage) usage = chunk.usage;
+    }
+    const calls: ToolCall[] = parts.filter((p) => p?.name).map((p) => ({ id: p.id || newCallId(), name: p.name, args: parseArgs(p.args) }));
+    return {
+      text: stripThinking(text),
+      toolCalls: calls,
+      stop: calls.length ? "tools" : finish === "length" ? "max_tokens" : "end",
+      inputTokens: usage?.prompt_tokens,
+      outputTokens: usage?.completion_tokens,
+    };
   }
 }

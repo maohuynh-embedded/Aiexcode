@@ -54,3 +54,8 @@ Mục tiêu: kết nối các AI đang dùng (local: Qwen 3.5, Gemma qua Ollama/
 ## v0.8.0
 - Khung chat chuyển sang thanh bên phải, giao diện giống Claude Code: tên cuộc trò chuyện, Lịch sử, Chat mới, ô nhập bo tròn có chip file, chế độ và nút gửi.
 - Lưu cuộc trò chuyện theo workspace (tối đa 30), mở lại từ Lịch sử.
+
+## v0.9.0
+- Chế độ agent giống Claude Code: Chỉ hỏi / Duyệt từng bước / Tự làm (Shift+Tab). Tool: list_dir, read_file, search_text, write_file, edit_file, make_dir, run_command.
+- Gọi tool cho Ollama, LM Studio/llama.cpp (OpenAI-compatible) và Claude (adaptive thinking, eager input streaming).
+- Sửa lỗi Apply ghi đè nhầm: khối shell có nút Chạy, khối có tên file thì tạo đúng file, khác ngôn ngữ thì từ chối.

@@ -76,5 +76,10 @@
   "chat.cmd.analyze": "Find problems and bugs",
   "chat.cmd.comment": "Add comments / docs",
   "command.applyCode": "Apply code with a diff",
-  "command.newFileFromCode": "Open code in a new file"
+  "command.newFileFromCode": "Open code in a new file",
+  "config.agent.maxSteps": "Most steps (model calls) in one agent run.",
+  "config.agent.localModel": "Local model for agent mode (must support tools). Empty: the biggest tool-capable model.",
+  "config.agent.localContextTokens": "Context window asked from the local server in agent mode (Ollama num_ctx). Bigger needs more memory.",
+  "config.agent.commandTimeoutSec": "Seconds before a command run by the agent is stopped.",
+  "config.agent.openDiffOnApproval": "In Manual mode, open the diff of a file change as soon as the agent asks."
 }

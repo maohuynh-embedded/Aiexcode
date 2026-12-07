@@ -1,4 +1,4 @@
-# Local AI Router (bản thử nghiệm 0.8.0)
+# Local AI Router (bản thử nghiệm 0.9.0)
 
 **Tiếng Việt** · English: see `README.md`
 
@@ -65,6 +65,20 @@ Bấm biểu tượng **AI Router** ở thanh bên → **Chat** (hoặc **Ctrl+S
 Mỗi khối code có nút: **✓ Áp dụng**, Copy, Chèn, Thay đoạn chọn, File mới.
 **Áp dụng** (khi câu hỏi gắn với một file hoặc đoạn chọn) mở diff giữa code hiện tại và bản của AI; bấm **Chấp nhận** để ghi vào file, hoặc **Bỏ**. Giữ nguyên thụt lề, và đoạn vừa đổi được bôi đen sẵn để Cmd+Z nếu cần.
 
+## Chế độ agent (Chỉ hỏi / Duyệt từng bước / Tự làm)
+
+Nút ở góc trái dưới ô nhập (hoặc **Shift+Tab**) đổi quyền của AI:
+
+- **💬 Chỉ hỏi:** chỉ trả lời, không thay đổi gì (như trước).
+- **✋ Duyệt từng bước:** AI làm việc như Claude Code: xem và đọc file, tạo thư mục, ghi và sửa file, chạy lệnh, nhưng hỏi bạn trước mỗi thay đổi hoặc lệnh. Thẻ hỏi có **Cho phép**, **Luôn cho phép trong chat này**, **Xem diff** và **Từ chối**. Đọc file thì không hỏi.
+- **⚡ Tự làm:** AI tự làm hết. Lệnh nguy hiểm (`rm -rf`, `sudo`, `git push`, `curl | sh`, publish...) vẫn hỏi.
+
+Mỗi bước hiện thành một thẻ nhỏ (📄 read_file, ✏️ write_file, ▶ run_command...), bấm vào để xem kết quả. Agent chỉ làm việc trong thư mục đang mở, không bao giờ gửi file trong `.aiignore` lên Claude và che các secret tìm thấy.
+
+Agent cần model gọi được tool: model local như qwen3, qwen2.5, llama3.1, gpt-oss (dùng model lớn nhất; chọn model khác bằng `localAiRouter.agent.localModel`), hoặc Claude. Ở chế độ model Tự động, model local được dùng trước; Claude chỉ hỏi bạn một lần mỗi lượt và mỗi bước tính vào ngân sách token.
+
+**Các nút Apply:** khối lệnh shell giờ có nút **▶ Chạy** (chạy trong terminal AI Router sau khi hỏi); khối có tên file phía trên (hoặc trong comment dòng đầu) có nút **✓ Apply → file** để tạo hoặc cập nhật đúng file đó sau khi xem diff; cây thư mục chỉ có Copy. Apply vào file đính kèm sẽ từ chối nếu khác ngôn ngữ.
+
 ## Chat của VS Code (chọn model và @router)
 
 AI Router cũng chạy trong khung Chat sẵn có của VS Code (cần VS Code 1.104 trở lên):
@@ -125,7 +139,7 @@ Lệnh **AI Router: Tạo / mở file .aiignore** tạo file mẫu ở gốc wor
 ## Build và test
 ```
 npm install
-npm test          # 33 test với server giả lập Ollama, LM Studio, Claude
+npm test          # 39 test với server giả lập Ollama, LM Studio, Claude
 npm run package   # tạo file .vsix
 ```
 Chạy thử: mở thư mục trong VS Code, `npm run build`, bấm F5, chọn "VS Code Extension Development".

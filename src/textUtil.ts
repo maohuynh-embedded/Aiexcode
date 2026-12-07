@@ -14,3 +14,68 @@ export function lastCodeBlock(text: string): string | undefined {
   const blocks = [...text.matchAll(/```[^\n]*\n([\s\S]*?)```/g)];
   return blocks.length ? blocks[blocks.length - 1][1].replace(/\n$/, "") : undefined;
 }
+
+const SHELL_LANGS = new Set(["bash", "sh", "shell", "zsh", "console", "terminal", "cmd", "powershell", "ps1", "bat", "fish"]);
+const PLAIN_LANGS = new Set(["", "text", "txt", "plaintext", "tree", "output", "log"]);
+const PATH_RE = /(?:^|[\s`'"(*:])((?:~|\.{1,2})?\/?(?:[\w@.+-]+\/)*[\w@+-][\w@.+-]*\.[A-Za-z][A-Za-z0-9]{0,5})(?=$|[\s`'"),:*])/g;
+
+/** What a fenced code block in an answer is, so the chat offers the right button. */
+export interface BlockInfo {
+  lang: string;
+  kind: "shell" | "plain" | "code";
+  /** File the block is meant for, when the answer names one (heading before it, or a first-line comment). */
+  path?: string;
+}
+
+function lastPath(text: string): string | undefined {
+  const all = [...text.matchAll(PATH_RE)].map((m) => m[1]).filter((p) => !/^\d+(\.\d+)+$/.test(p) && !/^(e\.g|i\.e)\./i.test(p));
+  const withDir = all.filter((p) => p.includes("/"));
+  return (withDir.length ? withDir : all).pop();
+}
+
+/** Classifies every fenced block of a markdown answer, in order. */
+export function classifyBlocks(markdown: string): BlockInfo[] {
+  const out: BlockInfo[] = [];
+  const lines = markdown.split("\n");
+  for (let i = 0; i < lines.length; i++) {
+    const open = /^\s*```\s*([\w+#.-]*)/.exec(lines[i]);
+    if (!open) continue;
+    const lang = open[1].toLowerCase();
+    let j = i + 1;
+    while (j < lines.length && !/^\s*```\s*$/.test(lines[j])) j++;
+    const body = lines.slice(i + 1, j);
+    let kind: BlockInfo["kind"] = SHELL_LANGS.has(lang) ? "shell" : "code";
+    if (PLAIN_LANGS.has(lang) || body.some((l) => /[├└]──/.test(l))) kind = kind === "shell" ? "shell" : "plain";
+    let path: string | undefined;
+    if (kind === "code") {
+      // `// file: src/a.ts`, `# src/a.py`, `<!-- a.html -->` on the first line
+      const first = /^\s*(?:\/\/|#|--|<!--|\/\*)\s*(?:file(?:name)?\s*:\s*)?(\S+\.\w{1,6})\s*(?:-->|\*\/)?\s*$/i.exec(body[0] ?? "");
+      if (first) path = first[1];
+      else {
+        const before: string[] = [];
+        for (let k = i - 1; k >= 0 && before.length < 2; k--) {
+          if (/^\s*```/.test(lines[k])) break;
+          if (lines[k].trim()) before.unshift(lines[k]);
+        }
+        path = lastPath(before.join("\n"));
+      }
+    }
+    out.push({ lang, kind, path });
+    i = j;
+  }
+  return out;
+}
+
+const LANG_ALIASES: Record<string, string> = {
+  ts: "typescript", tsx: "typescriptreact", js: "javascript", jsx: "javascriptreact", mjs: "javascript", cjs: "javascript",
+  py: "python", rb: "ruby", rs: "rust", sh: "shellscript", bash: "shellscript", zsh: "shellscript", shell: "shellscript",
+  yml: "yaml", md: "markdown", "c++": "cpp", cs: "csharp", kt: "kotlin", golang: "go", objc: "objective-c",
+};
+const norm = (l: string) => LANG_ALIASES[l.toLowerCase()] ?? l.toLowerCase();
+
+/** Whether a code block's language fits a document's languageId (ts and typescript, tsx and typescriptreact...). */
+export function sameLanguage(blockLang: string, languageId: string): boolean {
+  const a = norm(blockLang);
+  const b = norm(languageId);
+  return a === b || a.replace(/react$/, "") === b.replace(/react$/, "");
+}

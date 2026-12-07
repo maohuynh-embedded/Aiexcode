@@ -21,6 +21,8 @@ export interface ChatOptions {
   onToken?: (text: string) => void;
   /** Ask reasoning models (Qwen 3.x, DeepSeek R1...) to answer directly. Used for short, fast requests. */
   noThinking?: boolean;
+  /** Context window to ask a local server for (Ollama num_ctx), agent mode only. */
+  contextTokens?: number;
 }
 
 export interface ChatResult {
@@ -41,6 +43,51 @@ export interface Provider {
   chat(model: string, messages: ChatMessage[], opts?: ChatOptions): Promise<ChatResult>;
   /** Fill-in-the-middle completion for inline suggestions (local backends only). */
   complete?(model: string, prefix: string, suffix: string, opts?: CompleteOptions): Promise<string>;
+  /** Chat with tools (agent mode). Text is streamed through opts.onToken. */
+  chatTools?(model: string, messages: AgentMessage[], tools: ToolSpec[], opts?: ChatOptions): Promise<ToolChatResult>;
+}
+
+let callSeq = 0;
+export const newCallId = () => `call_${Date.now().toString(36)}_${(callSeq++).toString(36)}`;
+
+/** Parses tool arguments that may come as a JSON string or an object. */
+export function parseArgs(v: unknown): Record<string, unknown> {
+  if (v && typeof v === "object") return v as Record<string, unknown>;
+  if (typeof v === "string" && v.trim()) {
+    try {
+      const o = JSON.parse(v);
+      return o && typeof o === "object" ? o : { _invalid: v };
+    } catch {
+      return { _invalid: v };
+    }
+  }
+  return {};
+}
+
+/** A tool the model may call (agent mode). `parameters` is a JSON Schema object. */
+export interface ToolSpec {
+  name: string;
+  description: string;
+  parameters: { type: "object"; properties: Record<string, unknown>; required?: string[] };
+}
+
+export interface ToolCall {
+  id: string;
+  name: string;
+  args: Record<string, unknown>;
+}
+
+/** Conversation of an agent run. `raw` keeps the provider's own assistant content so it can be sent back unchanged. */
+export type AgentMessage =
+  | { role: "system" | "user"; content: string }
+  | { role: "assistant"; content: string; toolCalls?: ToolCall[]; raw?: unknown }
+  | { role: "tool"; toolCallId: string; name: string; content: string; isError?: boolean };
+
+export interface ToolChatResult extends ChatResult {
+  toolCalls: ToolCall[];
+  /** Why the model stopped: "tools", "end", "max_tokens" or "refusal". */
+  stop: "tools" | "end" | "max_tokens" | "refusal";
+  raw?: unknown;
 }
 
 export interface CompleteOptions {

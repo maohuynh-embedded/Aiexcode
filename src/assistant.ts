@@ -145,7 +145,7 @@ export function gather(multi: boolean): Gathered | undefined {
   };
 }
 
-async function anyPrivate(files: vscode.Uri[], deps: AssistantDeps): Promise<boolean> {
+export async function anyPrivate(files: vscode.Uri[], deps: AssistantDeps): Promise<boolean> {
   for (const f of files) {
     const patterns = await deps.ignorePatterns(vscode.workspace.getWorkspaceFolder(f));
     if (isIgnored(vscode.workspace.asRelativePath(f, false), patterns)) return true;
@@ -154,7 +154,7 @@ async function anyPrivate(files: vscode.Uri[], deps: AssistantDeps): Promise<boo
 }
 
 /** Stops the online call when the daily or monthly budget would be passed, unless the user insists. */
-async function checkBudget(estimate: number, deps: AssistantDeps): Promise<boolean> {
+export async function checkBudget(estimate: number, deps: AssistantDeps): Promise<boolean> {
   const daily = cfg().get<number>("budget.dailyTokens", 200000);
   const monthly = cfg().get<number>("budget.monthlyTokens", 3000000);
   const usedDay = deps.usage.today.claudeInput + deps.usage.today.claudeOutput;

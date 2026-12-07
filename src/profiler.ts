@@ -15,6 +15,8 @@ export interface ModelProfile {
   isEmbedding: boolean;
   /** Reasoning model (shows <think> or has Ollama's "thinking" capability). */
   thinking?: boolean;
+  /** Can call tools (agent mode). */
+  tools?: boolean;
   /** Measured generation speed, tokens per second. */
   tokensPerSecond?: number;
   measuredAt?: number;
@@ -29,6 +31,9 @@ export function profileKey(providerId: string, modelId: string): string {
 }
 
 /** Reads static facts about a model. Cheap: no generation. */
+/** Families known to call tools, for servers that do not report it. */
+export const TOOLS_BY_NAME = /qwen ?(2\.5|3)|llama-?3\.[1-3]|llama-?4|mistral|mixtral|devstral|gpt-oss|granite|command-r|hermes|firefunction|deepseek-v3|glm-4|kimi|gemma-?3n?|phi-?4/i;
+
 export async function inspect(provider: Provider, model: ModelInfo, known?: ModelProfile): Promise<ModelProfile> {
   const profile: ModelProfile = {
     key: profileKey(provider.id, model.id),
@@ -39,6 +44,7 @@ export async function inspect(provider: Provider, model: ModelInfo, known?: Mode
     isCoder: CODER.test(model.id),
     isEmbedding: EMBED.test(model.id),
     thinking: /qwen3|deepseek-r1|qwq|gpt-oss|magistral/i.test(model.id),
+    tools: TOOLS_BY_NAME.test(model.id),
     tokensPerSecond: known?.tokensPerSecond,
     measuredAt: known?.measuredAt,
   };
@@ -50,6 +56,7 @@ export async function inspect(provider: Provider, model: ModelInfo, known?: Mode
         profile.fim = caps.includes("insert");
         profile.isEmbedding = caps.includes("embedding") && !caps.includes("completion");
         profile.thinking = caps.includes("thinking");
+        profile.tools = caps.includes("tools");
       }
       for (const [k, v] of Object.entries(show.model_info ?? {})) {
         if (k.endsWith(".context_length") && typeof v === "number") profile.contextLength = v;
