@@ -1,7 +1,13 @@
+import { exec } from "child_process";
+import * as os from "os";
+import * as path from "path";
 import * as vscode from "vscode";
-import { answerLang, AnswerSink, AssistantDeps, gather, Mode, pickSkills, runJob } from "./assistant";
+import { answerLang, anyPrivate, AnswerSink, AssistantDeps, gather, Mode, pickSkills, runJob } from "./assistant";
 import { t } from "./i18n";
-import { ChatMessage } from "./providers/types";
+import { ChatMessage, estimateTokens, ImageInput } from "./providers/types";
+import { FileIndex } from "./mentions";
+import { fillPrompt, INIT_PROMPT, parseCommandFile, parseSlash, REVIEW_PROMPT, SlashCommand } from "./slashCore";
+import { COMPACT_PROMPT, compacted, fallbackSummary, shouldCompact, stripThink, transcript } from "./compactCore";
 import { systemPrompt } from "./router";
 import { applyWithDiff, ApplyTarget, resolveWorkspacePath, runInTerminal, writeFileWithDiff } from "./apply";
 import { sameLanguage } from "./textUtil";
@@ -11,7 +17,10 @@ import { CheckpointStore, FileChange } from "./checkpoints";
 
 type FromWebview =
   | { type: "ready" }
-  | { type: "send"; text: string; mode: Mode; includeContext: boolean; permission?: Permission }
+  | { type: "send"; text: string; mode: Mode; includeContext: boolean; permission?: Permission; images?: ImageInput[] }
+  | { type: "mentionQuery"; q: string; seq: number }
+  | { type: "dropUris"; uris: string[] }
+  | { type: "openFile"; path: string }
   | { type: "setPermission"; permission: Permission }
   | { type: "approval"; id: string; decision: Decision }
   | { type: "approvalDiff"; id: string }
@@ -34,7 +43,8 @@ type FromWebview =
 
 /** One shown item of a conversation, kept so it can be reopened from History. */
 type Item =
-  | { kind: "user"; text: string; context?: string; turn?: string }
+  | { kind: "user"; text: string; context?: string; turn?: string; images?: number }
+  | { kind: "notice"; text: string }
   | { kind: "ai"; location: "local" | "online"; model: string; reason?: string; skills?: string[]; text: string; note?: string; thinking?: string }
   | { kind: "todo"; items: Todo[] }
   | { kind: "changes"; turn: string; files: FileChange[] }
@@ -52,7 +62,10 @@ interface Session {
 const SESSIONS_KEY = "localAiRouter.sessions";
 const MAX_SESSIONS = 30;
 const MAX_ITEM_CHARS = 20000;
-const MAX_HISTORY = 8;
+const MAX_HISTORY = 16;
+const MAX_IMAGES = 5;
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+const BUILTINS = ["clear", "compact", "init", "review", "model", "help"] as const;
 const MAX_HISTORY_CHARS = 6000;
 
 function nonce(): string {
@@ -86,6 +99,101 @@ export class ChatView implements vscode.WebviewViewProvider, AnswerSink, AgentUI
   private readonly checkpoints = new CheckpointStore();
   private turn = "";
   private turnSeq = 0;
+  /** Workspace files for @ mentions. */
+  private readonly index = new FileIndex();
+  private commandCache: SlashCommand[] = [];
+
+  private builtinCommands(): SlashCommand[] {
+    const d: Record<(typeof BUILTINS)[number], string> = {
+      clear: t("Start a new chat"),
+      compact: t("Summarize the conversation so far to free context (optional: what to keep)"),
+      init: t("Study the project and write AGENTS.md for AI agents"),
+      review: t("Review the uncommitted git changes"),
+      model: t("Choose the model for this chat"),
+      help: t("Show commands, @ mentions and shortcuts"),
+    };
+    return BUILTINS.map((name) => ({ name, description: d[name], builtin: true }));
+  }
+
+  /** Custom commands: .ai-commands/*.md in the workspace, ~/.ai-router/commands/*.md. */
+  private async loadCommands(): Promise<SlashCommand[]> {
+    const dirs = [
+      ...(vscode.workspace.workspaceFolders ?? []).map((f) => vscode.Uri.joinPath(f.uri, ".ai-commands")),
+      vscode.Uri.file(path.join(os.homedir(), ".ai-router", "commands")),
+    ];
+    const found = new Map<string, SlashCommand>();
+    for (const dir of dirs) {
+      let entries: [string, vscode.FileType][];
+      try {
+        entries = await vscode.workspace.fs.readDirectory(dir);
+      } catch {
+        continue;
+      }
+      for (const [name, type] of entries) {
+        if (type !== vscode.FileType.File || !name.toLowerCase().endsWith(".md")) continue;
+        try {
+          const text = new TextDecoder().decode(await vscode.workspace.fs.readFile(vscode.Uri.joinPath(dir, name)));
+          const cmd = parseCommandFile(name.replace(/\.md$/i, ""), text);
+          if (cmd && !found.has(cmd.name) && !(BUILTINS as readonly string[]).includes(cmd.name)) found.set(cmd.name, cmd);
+        } catch {
+          // unreadable: skip
+        }
+      }
+    }
+    this.commandCache = [...this.builtinCommands(), ...found.values()];
+    return this.commandCache;
+  }
+
+  private commandList(): { name: string; description: string; builtin: boolean }[] {
+    return this.commandCache.map((c) => ({ name: c.name, description: c.description, builtin: c.builtin }));
+  }
+
+  async commandsChanged(): Promise<void> {
+    await this.loadCommands();
+    if (this.ready) this.post({ type: "commands", commands: this.commandList() });
+  }
+
+  contextUsage(used: number, max: number, model: string): void {
+    this.post({ type: "usage", used, max, model });
+  }
+
+  private notice(text: string): void {
+    this.session.items.push({ kind: "notice", text });
+    this.post({ type: "notice", text });
+  }
+
+  /** Folds old turns into a summary (with a local model when one runs) to keep the context small. */
+  private async compact(force: boolean, focus = ""): Promise<boolean> {
+    const limit = vscode.workspace.getConfiguration("localAiRouter").get<number>("chat.autoCompactTokens", 6000);
+    const tokens = estimateTokens(this.history.map((m) => m.content).join("\n"));
+    if (force ? this.history.length < 2 : !shouldCompact(tokens, limit, this.history.length)) return false;
+    const keep = force ? [] : this.history.slice(-2);
+    const old = this.history.slice(0, this.history.length - keep.length);
+    let summary = "";
+    const local = this.deps?.locals().filter((c) => !c.profile.isEmbedding).sort((a, b) => (b.profile.paramsB ?? 0) - (a.profile.paramsB ?? 0))[0];
+    if (local) {
+      this.status(t("Compacting the conversation..."));
+      try {
+        const res = await local.provider.chat(
+          local.profile.modelId,
+          [
+            { role: "system", content: COMPACT_PROMPT + (focus ? `\nKeep especially: ${focus}` : "") },
+            { role: "user", content: transcript(old) },
+          ],
+          { noThinking: true, maxTokens: 800 },
+        );
+        summary = stripThink(res.text);
+      } catch (err) {
+        this.deps?.log.appendLine(`compact failed: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+    if (!summary) summary = fallbackSummary(old);
+    this.history = compacted(summary, keep);
+    const after = estimateTokens(this.history.map((m) => m.content).join("\n"));
+    this.notice(t("Conversation compacted: ~{0} → ~{1} tokens", String(tokens), String(after)));
+    await this.saveSession();
+    return true;
+  }
 
   async remember(uri: vscode.Uri): Promise<void> {
     await this.checkpoints.remember(uri);
@@ -222,6 +330,7 @@ export class ChatView implements vscode.WebviewViewProvider, AnswerSink, AgentUI
     await this.saveSession();
     this.checkpoints.clear();
     this.session = { ...pick.s, items: [...pick.s.items] };
+    this.turn = "";
     this.history = [...pick.s.history];
     this.targets.clear();
     this.post({ type: "restore", title: this.session.title, items: this.session.items });
@@ -229,7 +338,15 @@ export class ChatView implements vscode.WebviewViewProvider, AnswerSink, AgentUI
 
   constructor(private readonly ctx: vscode.ExtensionContext) {
     const update = () => this.post({ type: "context", label: gather(false)?.label ?? "" });
+    const cmdWatch = vscode.workspace.createFileSystemWatcher("**/.ai-commands/*.md");
+    const reload = () => void this.commandsChanged();
+    cmdWatch.onDidCreate(reload);
+    cmdWatch.onDidChange(reload);
+    cmdWatch.onDidDelete(reload);
+    void this.loadCommands();
     ctx.subscriptions.push(
+      this.index,
+      cmdWatch,
       vscode.window.onDidChangeActiveTextEditor(update),
       vscode.window.onDidChangeTextEditorSelection((e) => {
         if (e.textEditor.document.uri.scheme !== "output") update();
@@ -277,7 +394,12 @@ export class ChatView implements vscode.WebviewViewProvider, AnswerSink, AgentUI
 
   private strings(): Record<string, string> {
     return {
-      placeholder: t("Ask about your code... (Enter to send, Shift+Enter for a new line, / for skills)"),
+      placeholder: t("Ask about your code... (@ to add files, / for commands and skills, Shift+Enter for a new line)"),
+      usageTitle: t("Context used by the last answer: {0} of {1} tokens ({2})"),
+      removeImage: t("Remove image"),
+      images: t("{0} images"),
+      tooManyImages: t("At most 5 images per message."),
+      imageTooBig: t("Image is too big (max 5 MB)."),
       send: t("Send"),
       stop: t("Stop"),
       newChat: t("New chat"),
@@ -343,12 +465,29 @@ export class ChatView implements vscode.WebviewViewProvider, AnswerSink, AgentUI
     switch (m.type) {
       case "ready":
         this.ready = true;
-        this.view?.webview.postMessage({ type: "init", strings: this.strings(), mode: this.mode, context: gather(false)?.label ?? "", skills: this.skillList(), title: this.session.title, permission: this.permission });
+        this.view?.webview.postMessage({
+          type: "init", strings: this.strings(), mode: this.mode, context: gather(false)?.label ?? "", skills: this.skillList(),
+          title: this.session.title, permission: this.permission, commands: this.commandList(),
+        });
         for (const q of this.queue.splice(0)) this.view?.webview.postMessage(q);
         this.waiters.splice(0).forEach((w) => w());
         return;
       case "send":
-        return this.send(m.text, m.mode, m.includeContext, m.permission ?? "ask");
+        return this.send(m.text, m.mode, m.includeContext, m.permission ?? "ask", m.images);
+      case "mentionQuery":
+        this.post({ type: "mentionResults", seq: m.seq, items: await this.index.query(m.q) });
+        return;
+      case "dropUris": {
+        const rel = this.index.relative(m.uris);
+        if (rel.length) this.post({ type: "insertText", text: rel.map((p) => "@" + p).join(" ") + " " });
+        else vscode.window.showWarningMessage(t("Only files inside the open workspace can be added."));
+        return;
+      }
+      case "openFile": {
+        const uri = resolveWorkspacePath(m.path.replace(/\/$/, ""));
+        if (uri) await vscode.commands.executeCommand(m.path.endsWith("/") ? "revealInExplorer" : "vscode.open", uri);
+        return;
+      }
       case "stop":
         this.current?.ctrl.abort();
         this.denyAllPending();
@@ -455,41 +594,156 @@ export class ChatView implements vscode.WebviewViewProvider, AnswerSink, AgentUI
     }
   }
 
-  private async send(text: string, mode: Mode, includeContext: boolean, permission: Permission = "ask"): Promise<void> {
-    if (!this.deps || this.busy || !text.trim()) return;
-    const g = includeContext ? gather(false) : undefined;
-    this.user(text, g?.label, g?.target);
-    const picked = pickSkills(this.deps, text, g?.language);
-    const job = {
-      kind: "custom" as const,
-      system: systemPrompt(answerLang(), g?.language),
-      question: picked.question,
-      skills: picked.skills,
-      context: g?.context ?? "",
-      history: this.history.slice(-MAX_HISTORY),
-    };
+  private async send(text: string, mode: Mode, includeContext: boolean, permission: Permission = "ask", images?: ImageInput[]): Promise<void> {
+    if (!this.deps || this.busy || !text.trim()) {
+      if (!this.busy) this.post({ type: "idle" });
+      return;
+    }
     this.busy = true;
     try {
-      const answer =
-        permission === "ask"
-          ? await runJob(this.deps, this, job, { mode, files: g?.files ?? [], multiFile: false })
-          : await runAgent(this.deps, this, this, {
-              question: picked.question,
-              context: g?.context ?? "",
-              history: job.history,
-              skills: picked.skills,
-              mode,
-              permission,
-              always: this.always,
-            });
-      if (permission === "plan" && answer) this.post({ type: "planReady" });
-      if (this.checkpoints.hasChanges(this.turn)) await this.showChanges(this.turn);
-      const userTurn = (g ? `${text}\n\n${g.context}` : text).slice(0, MAX_HISTORY_CHARS);
-      if (answer) this.history.push({ role: "user", content: userTurn }, { role: "assistant", content: answer.slice(0, MAX_HISTORY_CHARS) });
+      const slash = parseSlash(text);
+      const cmd = slash && (this.commandCache.length ? this.commandCache : await this.loadCommands()).find((c) => c.name === slash.name);
+      if (slash && cmd?.builtin) return await this.builtin(slash.name, slash.args, text, mode, permission);
+      if (slash && cmd?.prompt) {
+        return await this.ask(text, fillPrompt(cmd.prompt, slash.args), mode, includeContext, cmd.permission ?? permission, images);
+      }
+      await this.ask(text, text, mode, includeContext, permission, images);
     } finally {
       this.busy = false;
       this.post({ type: "idle" });
     }
+  }
+
+  private async builtin(name: string, args: string, shown: string, mode: Mode, permission: Permission): Promise<void> {
+    switch (name) {
+      case "clear":
+        this.startNewSession();
+        return;
+      case "compact":
+        if (!(await this.compact(true, args))) this.notice(t("Nothing to compact yet."));
+        return;
+      case "help":
+        return this.help();
+      case "model":
+        return this.pickModel();
+      case "init":
+        return this.ask(shown, INIT_PROMPT + (args ? `\n\nAlso: ${args}` : ""), mode, false, permission === "auto" ? "auto" : "manual");
+      case "review": {
+        const diff = await this.gitChanges();
+        if (!diff) {
+          this.notice(t("No uncommitted changes found (or this is not a git repository)."));
+          return;
+        }
+        return this.ask(shown, REVIEW_PROMPT + (args ? `\n\nFocus: ${args}` : ""), mode, false, "ask", undefined, diff);
+      }
+    }
+  }
+
+  private help(): void {
+    const lines = [
+      `**${t("Commands")}**`,
+      ...this.commandCache.map((c) => `- \`/${c.name}\` — ${c.description}${c.builtin ? "" : " *(custom)*"}`),
+      "",
+      `**${t("Skills")}**: ${this.skillList().map((s) => "`/" + s.name + "`").join(", ") || t("none yet")}`,
+      "",
+      `**@**: ${t("type @ to add a file or folder (@src/) to the message; drag files from the Explorer with Shift held.")}`,
+      `**${t("Images")}**: ${t("paste or drop images; they go to vision models only.")}`,
+      `**Shift+Tab**: ${t("switch Ask / Plan / Manual / Auto-run.")}  **↑ / ↓**: ${t("earlier messages.")}`,
+      "",
+      t("Custom commands: put Markdown files in .ai-commands/ (project) or ~/.ai-router/commands/ (all projects). $ARGUMENTS is replaced by what you type after the command."),
+    ];
+    this.begin({ location: "local", model: "AI Router" });
+    this.append(lines.join("\n"));
+    this.end("");
+  }
+
+  private async pickModel(): Promise<void> {
+    const locals = (this.deps?.locals() ?? []).filter((c) => !c.profile.isEmbedding);
+    const cfg = vscode.workspace.getConfiguration("localAiRouter");
+    const pinned = cfg.get<string>("localModel", "");
+    type P = vscode.QuickPickItem & { mode: Mode; model?: string };
+    const items: P[] = [
+      { label: "$(sparkle) " + t("Auto"), description: t("local first, Claude for advanced tasks"), mode: "auto", model: "" },
+      ...locals.map((c): P => ({
+        label: "$(device-desktop) " + c.profile.modelId,
+        description: [c.profile.paramsB ? `${c.profile.paramsB}B` : "", c.profile.tools ? "tools" : "", c.profile.vision ? "vision" : "", c.profile.modelId === pinned ? "✓" : ""].filter(Boolean).join(" · "),
+        mode: "local",
+        model: c.profile.modelId,
+      })),
+      { label: "$(cloud) Claude", description: cfg.get<string>("claude.model", "claude-opus-5-5"), mode: "online" },
+      { label: "$(cloud-download) " + t("Install a local model..."), mode: "auto", model: "__install" },
+    ];
+    const pick = await vscode.window.showQuickPick(items, { title: t("Choose the model for this chat") });
+    if (!pick) return;
+    if (pick.model === "__install") {
+      await vscode.commands.executeCommand("localAiRouter.setupLocalAi");
+      return;
+    }
+    if (pick.model !== undefined) await cfg.update("localModel", pick.model, vscode.ConfigurationTarget.Global);
+    await this.ctx.globalState.update("localAiRouter.chatMode", pick.mode);
+    this.post({ type: "mode", mode: pick.mode });
+    this.notice(t("Model: {0}", pick.label.replace(/^\$\([\w-]+\)\s*/, "")));
+  }
+
+  /** `git diff HEAD` and untracked files of the first workspace folder. */
+  private gitChanges(): Promise<string> {
+    const root = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+    if (!root) return Promise.resolve("");
+    const run = (cmd: string) =>
+      new Promise<string>((resolve) => exec(cmd, { cwd: root, maxBuffer: 8 * 1024 * 1024, timeout: 15000 }, (err, out) => resolve(err ? "" : out)));
+    return Promise.all([run("git diff HEAD --stat"), run("git diff HEAD"), run("git ls-files --others --exclude-standard")]).then(([stat, diff, untracked]) => {
+      if (!stat.trim() && !untracked.trim()) return "";
+      const body = diff.length > 60000 ? diff.slice(0, 60000) + "\n[...diff cut]" : diff;
+      return `Changed files:\n${stat}\n${untracked.trim() ? `New (untracked) files:\n${untracked}\n` : ""}\n\`\`\`diff\n${body}\n\`\`\``;
+    });
+  }
+
+  /** One normal turn: shown text, the question for the model, context, then answer or agent run. */
+  private async ask(
+    shown: string, question: string, mode: Mode, includeContext: boolean, permission: Permission, images?: ImageInput[], extraContext = "",
+  ): Promise<void> {
+    if (!this.deps) return;
+    const imgs = (images ?? []).filter((i) => /^image\/(png|jpeg|gif|webp)$/.test(i.mime) && i.data.length * 0.75 <= MAX_IMAGE_BYTES).slice(0, MAX_IMAGES);
+    await this.compact(false);
+    const g = includeContext ? gather(false) : undefined;
+    const mentioned = await this.index.context(question);
+    const context = [g?.context, mentioned.text, extraContext].filter(Boolean).join("\n\n");
+    const files = [...(g?.files ?? []), ...mentioned.files];
+    const label = [g?.label, ...mentioned.labels.filter((l) => l !== g?.label)].filter(Boolean).join(", ");
+    this.user(shown, label || undefined, g?.target, imgs.length);
+    const picked = pickSkills(this.deps, question, g?.language);
+    const history = this.history.slice(-MAX_HISTORY);
+    const answer =
+      permission === "ask"
+        ? await runJob(
+            this.deps,
+            this,
+            {
+              kind: "custom",
+              system: systemPrompt(answerLang(), g?.language),
+              question: picked.question,
+              skills: picked.skills,
+              context,
+              history,
+              images: imgs.length ? imgs : undefined,
+            },
+            { mode, files, multiFile: mentioned.files.length > 1 },
+          )
+        : await runAgent(this.deps, this, this, {
+            question: picked.question,
+            context,
+            history,
+            skills: picked.skills,
+            mode,
+            permission,
+            always: this.always,
+            images: imgs.length ? imgs : undefined,
+            privateFiles: await anyPrivate(files, this.deps),
+          });
+    if (permission === "plan" && answer) this.post({ type: "planReady" });
+    if (this.checkpoints.hasChanges(this.turn)) await this.showChanges(this.turn);
+    const userTurn = (context ? `${question}\n\n${context}` : question).slice(0, MAX_HISTORY_CHARS);
+    if (answer) this.history.push({ role: "user", content: userTurn }, { role: "assistant", content: answer.slice(0, MAX_HISTORY_CHARS) });
   }
 
   /** Shows the chat panel and waits until it can receive messages. */
@@ -523,7 +777,7 @@ export class ChatView implements vscode.WebviewViewProvider, AnswerSink, AgentUI
   }
 
   // ── AnswerSink ──
-  user(text: string, contextLabel?: string, target?: ApplyTarget): void {
+  user(text: string, contextLabel?: string, target?: ApplyTarget, images = 0): void {
     this.pendingTarget = target;
     if (!this.session.title) {
       this.session.title = text.replace(/\s+/g, " ").trim().slice(0, 60);
@@ -531,8 +785,8 @@ export class ChatView implements vscode.WebviewViewProvider, AnswerSink, AgentUI
     }
     this.turn = `t${Date.now().toString(36)}${this.turnSeq++}`;
     this.checkpoints.begin(this.turn);
-    this.session.items.push({ kind: "user", text: text.slice(0, MAX_ITEM_CHARS), context: contextLabel, turn: this.turn });
-    this.post({ type: "user", text, context: contextLabel, turn: this.turn });
+    this.session.items.push({ kind: "user", text: text.slice(0, MAX_ITEM_CHARS), context: contextLabel, turn: this.turn, ...(images ? { images } : {}) });
+    this.post({ type: "user", text, context: contextLabel, turn: this.turn, images });
   }
   begin(meta: { location: "local" | "online"; model: string; reason?: string; skills?: string[] }): AbortSignal {
     this.current = { ctrl: new AbortController(), text: "" };

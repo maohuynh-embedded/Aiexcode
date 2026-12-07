@@ -130,3 +130,20 @@ details.think pre { white-space: pre-wrap; max-height: 260px; overflow: auto; ma
 .rewind { visibility: hidden; background: transparent; padding: 2px 5px; color: var(--vscode-descriptionForeground); }
 .msg.user:hover .rewind { visibility: visible; }
 .planready { display: flex; flex-wrap: wrap; gap: 6px; margin: -4px 0 14px; }
+/* Group 3: mentions, images, usage, notices */
+.skill-menu { max-height: 260px; overflow-y: auto; }
+.skill-menu .micon { display: inline-block; width: 18px; text-align: center; opacity: .85; }
+.attach { display: flex; flex-wrap: wrap; gap: 6px; padding: 6px 8px 0; }
+.attach .thumb { position: relative; width: 52px; height: 52px; border-radius: 6px; overflow: hidden; border: 1px solid var(--vscode-widget-border, #8884); }
+.attach .thumb img { width: 100%; height: 100%; object-fit: cover; }
+.attach .thumb .x { position: absolute; top: 1px; right: 1px; width: 16px; height: 16px; padding: 0; line-height: 14px; border-radius: 50%; border: none; background: #000a; color: #fff; cursor: pointer; font-size: 12px; }
+.box.drop { outline: 2px dashed var(--vscode-focusBorder); outline-offset: -2px; }
+.flash { font-size: 11px; color: var(--vscode-errorForeground); padding: 2px 8px; }
+.usage { font-size: 11px; opacity: .75; white-space: nowrap; padding: 0 4px; cursor: default; }
+.usage.warn { color: var(--vscode-editorWarning-foreground); opacity: 1; }
+.usage.full { color: var(--vscode-errorForeground); opacity: 1; }
+.mention { color: var(--vscode-textLink-foreground); cursor: pointer; border-radius: 3px; padding: 0 2px; background: var(--vscode-textBlockQuote-background, #8881); }
+.mention:hover { text-decoration: underline; }
+.uimgs { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.uimgs img { max-width: 120px; max-height: 90px; border-radius: 4px; }
+.notice { font-size: 11px; opacity: .7; text-align: center; margin: 6px 0; }

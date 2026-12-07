@@ -15,6 +15,8 @@ export interface ModelProfile {
   isEmbedding: boolean;
   /** Reasoning model (shows <think> or has Ollama's "thinking" capability). */
   thinking?: boolean;
+  /** Understands images. */
+  vision?: boolean;
   /** Can call tools (agent mode). */
   tools?: boolean;
   /** Measured generation speed, tokens per second. */
@@ -45,6 +47,7 @@ export async function inspect(provider: Provider, model: ModelInfo, known?: Mode
     isEmbedding: EMBED.test(model.id),
     thinking: /qwen3|deepseek-r1|qwq|gpt-oss|magistral/i.test(model.id),
     tools: TOOLS_BY_NAME.test(model.id),
+    vision: /llava|vision|[-:]vl\b|vl:|qwen2\.5vl|qwen3-?vl|gemma-?3(?!n)|minicpm-v|moondream|llama-?4|mistral-small-?3\.[12]|granite3\.2-vision/i.test(model.id),
     tokensPerSecond: known?.tokensPerSecond,
     measuredAt: known?.measuredAt,
   };
@@ -57,6 +60,7 @@ export async function inspect(provider: Provider, model: ModelInfo, known?: Mode
         profile.isEmbedding = caps.includes("embedding") && !caps.includes("completion");
         profile.thinking = caps.includes("thinking");
         profile.tools = caps.includes("tools");
+        profile.vision = caps.includes("vision");
       }
       for (const [k, v] of Object.entries(show.model_info ?? {})) {
         if (k.endsWith(".context_length") && typeof v === "number") profile.contextLength = v;

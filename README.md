@@ -1,4 +1,4 @@
-# Local AI Router (preview 0.10.0)
+# Local AI Router (preview 0.11.0)
 
 **English** · Tiếng Việt: xem file `README.vi.md`
 
@@ -85,6 +85,16 @@ The agent needs a model that can call tools: a local one such as qwen3, qwen2.5,
 - Hover your message and click **↺** to rewind: code and conversation, code only, or conversation only. Your message comes back in the input so you can change it. (Commands the agent ran cannot be undone.)
 - **📋 Plan** (a fourth permission, Shift+Tab): the AI only reads the project and writes a numbered plan. Buttons under the plan carry it out with Manual or Auto-run.
 - The agent keeps a **task list** for multi-step work, and thinking models show their reasoning in a folded **💭 Thinking** block.
+
+## Mentions, images and commands
+
+- **@ mentions:** type `@` for a file or folder list (`@src/` adds the folder's file list). Mentioned files go to the AI with your message; `.aiignore` files only go to a local AI. Drag files from the Explorer into the input with **Shift** held to add them as `@path`. Click a mention in a sent message to open it.
+- **Images:** paste (Cmd/Ctrl+V) or drop screenshots into the input (max 5, 5 MB each). They go to vision models only (local models with vision, or Claude).
+- **Context meter:** `◔ 42%` next to the permission button shows how full the model's context was for the last answer.
+- **Auto-compact:** when the history passes `localAiRouter.chat.autoCompactTokens` (6000), older turns are summarized by a local AI. `/compact [what to keep]` does it now.
+- **Commands** (type `/` at the start): `/init` writes AGENTS.md for the project, `/review` reviews uncommitted git changes, `/compact`, `/clear`, `/model` (pick a model or install one), `/help`.
+- **Custom commands:** a Markdown file in `.ai-commands/` (project) or `~/.ai-router/commands/` becomes `/file-name`. Optional front matter: `description:` and `permission: ask|plan|manual|auto`. `$ARGUMENTS` is replaced by what you type after the command.
+- **↑ / ↓** in an empty input brings back earlier messages.
 
 ## VS Code Chat (model picker and @router)
 

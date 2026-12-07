@@ -12,6 +12,16 @@ let S: Record<string, string> = {};
 let mode: Mode = "auto";
 let busy = false;
 let skills: { name: string; description: string }[] = [];
+let commands: { name: string; description: string; builtin: boolean }[] = [];
+/** Images pasted or dropped for the next message. */
+let images: { mime: string; data: string; url: string }[] = [];
+/** Thumbnails of the message just sent, shown in its bubble. */
+let sentThumbs: string[] = [];
+// Input history (↑ / ↓), kept across reloads.
+const saved = vscode.getState() ?? {};
+const sentHistory: string[] = Array.isArray(saved.sent) ? saved.sent : [];
+let histPos = -1;
+let draft = "";
 
 const app = document.getElementById("app")!;
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
@@ -65,11 +75,13 @@ app.innerHTML = `
 <div id="log"></div>
 <div class="composer">
   <div id="skillMenu" class="skill-menu" hidden></div>
-  <div class="box">
+  <div class="box" id="box">
+    <div id="attach" class="attach" hidden></div>
     <textarea id="input" rows="2"></textarea>
     <div class="bar">
       <label class="ctxchip" id="ctxChip"><input type="checkbox" id="inc" checked><span id="ctxLabel"></span></label>
       <button id="perm" class="perm"></button>
+      <span id="usage" class="usage" hidden></span>
       <span class="spacer"></span>
       <div class="modes" title=""></div>
       <button id="send" class="send"></button>
@@ -88,48 +100,147 @@ function setTitle(t?: string) {
   titleEl.title = titleEl.textContent;
 }
 const skillMenu = document.getElementById("skillMenu") as HTMLDivElement;
-let menuItems: string[] = [];
+const attachEl = document.getElementById("attach") as HTMLDivElement;
+const usageEl = document.getElementById("usage") as HTMLSpanElement;
+type MenuItem = { insert: string; label: string; desc: string; icon: string };
+let menu: MenuItem[] = [];
 let menuIndex = 0;
+let mentionSeq = 0;
 
-/** The "/word" being typed just before the cursor, if any. */
-function slashWord(): { start: number; word: string } | undefined {
+/** The "/word" or "@path" being typed just before the cursor, if any. */
+function triggerWord(): { start: number; ch: "/" | "@"; word: string } | undefined {
   const upto = input.value.slice(0, input.selectionStart ?? 0);
-  const m = /(^|\s)\/([\w-]*)$/.exec(upto);
-  return m ? { start: upto.length - m[2].length - 1, word: m[2].toLowerCase() } : undefined;
+  const m = /(^|\s)([/@])([^\s]*)$/.exec(upto);
+  if (!m) return undefined;
+  if (m[2] === "/" && !/^[\w-]*$/.test(m[3])) return undefined;
+  return { start: upto.length - m[3].length - 1, ch: m[2] as "/" | "@", word: m[3] };
 }
 
-function updateSkillMenu() {
-  const sw = slashWord();
-  const list = sw ? skills.filter((s) => s.name.includes(sw.word)).slice(0, 8) : [];
-  menuItems = list.map((s) => s.name);
-  if (!list.length) {
+function updateMenu() {
+  const tw = triggerWord();
+  if (!tw) return showMenu([]);
+  if (tw.ch === "@") {
+    vscode.postMessage({ type: "mentionQuery", q: tw.word, seq: ++mentionSeq });
+    return;
+  }
+  const w = tw.word.toLowerCase();
+  const items: MenuItem[] = [];
+  // Commands only at the start of the message; skills anywhere.
+  if (!input.value.slice(0, tw.start).trim()) {
+    for (const c of commands) if (c.name.includes(w)) items.push({ insert: "/" + c.name + " ", label: "/" + c.name, desc: c.description, icon: c.builtin ? "⌘" : "★" });
+  }
+  for (const sk of skills) if (sk.name.includes(w)) items.push({ insert: "/" + sk.name + " ", label: "/" + sk.name, desc: sk.description, icon: "📘" });
+  showMenu(items.slice(0, 12));
+}
+
+function showMenu(items: MenuItem[]) {
+  menu = items;
+  if (!items.length) {
     skillMenu.hidden = true;
     return;
   }
-  menuIndex = Math.min(menuIndex, list.length - 1);
-  skillMenu.innerHTML = list
-    .map((s, i) => `<div class="item${i === menuIndex ? " on" : ""}" data-skill="${esc(s.name)}"><b>/${esc(s.name)}</b> <span>${esc(s.description)}</span></div>`)
+  menuIndex = Math.min(menuIndex, items.length - 1);
+  skillMenu.innerHTML = items
+    .map((it, i) => `<div class="item${i === menuIndex ? " on" : ""}" data-mi="${i}"><span class="micon">${it.icon}</span><b>${esc(it.label)}</b> <span>${esc(it.desc)}</span></div>`)
     .join("");
   skillMenu.hidden = false;
+  skillMenu.querySelector(".on")?.scrollIntoView({ block: "nearest" });
 }
 
-function chooseSkill(name: string) {
-  const sw = slashWord();
-  if (!sw) return;
+function chooseItem(it: MenuItem) {
+  const tw = triggerWord();
+  if (!tw) return;
   const end = input.selectionStart ?? input.value.length;
-  input.value = input.value.slice(0, sw.start) + "/" + name + " " + input.value.slice(end);
-  const pos = sw.start + name.length + 2;
+  input.value = input.value.slice(0, tw.start) + it.insert + input.value.slice(end);
+  const pos = tw.start + it.insert.length;
   input.setSelectionRange(pos, pos);
   skillMenu.hidden = true;
   input.focus();
+  autoGrow();
+  // A folder: keep suggesting what is inside it.
+  if (it.insert.endsWith("/")) updateMenu();
+}
+
+function insertAtCursor(text: string) {
+  const a = input.selectionStart ?? input.value.length;
+  const b = input.selectionEnd ?? a;
+  const before = input.value.slice(0, a);
+  const pad = before && !/\s$/.test(before) ? " " : "";
+  input.value = before + pad + text + input.value.slice(b);
+  const pos = a + pad.length + text.length;
+  input.setSelectionRange(pos, pos);
+  input.focus();
+  autoGrow();
 }
 
 skillMenu.addEventListener("mousedown", (e) => {
-  const el = (e.target as HTMLElement).closest<HTMLElement>("[data-skill]");
+  const el = (e.target as HTMLElement).closest<HTMLElement>("[data-mi]");
   if (!el) return;
   e.preventDefault();
-  chooseSkill(el.dataset.skill!);
+  chooseItem(menu[Number(el.dataset.mi)]);
 });
+
+// ── Images: paste or drop ──
+function renderAttach() {
+  attachEl.hidden = !images.length;
+  attachEl.innerHTML = images
+    .map((im, i) => `<span class="thumb"><img src="${im.url}" alt=""><button class="x" data-rmimg="${i}" title="${esc(S.removeImage ?? "")}">×</button></span>`)
+    .join("");
+}
+function addImageFile(f: File) {
+  if (!/^image\/(png|jpeg|gif|webp)$/.test(f.type)) return;
+  if (images.length >= 5) return flash(S.tooManyImages);
+  if (f.size > 5 * 1024 * 1024) return flash(S.imageTooBig);
+  const r = new FileReader();
+  r.onload = () => {
+    const url = String(r.result);
+    images.push({ mime: f.type, data: url.slice(url.indexOf(",") + 1), url });
+    renderAttach();
+  };
+  r.readAsDataURL(f);
+}
+function flash(text: string) {
+  const el = document.createElement("div");
+  el.className = "flash";
+  el.textContent = text;
+  attachEl.parentElement!.appendChild(el);
+  setTimeout(() => el.remove(), 2500);
+}
+input.addEventListener("paste", (e) => {
+  const files = Array.from(e.clipboardData?.items ?? []).filter((i) => i.kind === "file" && i.type.startsWith("image/")).map((i) => i.getAsFile()).filter(Boolean) as File[];
+  if (!files.length) return;
+  e.preventDefault();
+  files.forEach(addImageFile);
+});
+const box = document.getElementById("box")!;
+for (const ev of ["dragenter", "dragover"]) {
+  box.addEventListener(ev, (e) => {
+    e.preventDefault();
+    box.classList.add("drop");
+  });
+}
+box.addEventListener("dragleave", () => box.classList.remove("drop"));
+box.addEventListener("drop", (e) => {
+  e.preventDefault();
+  box.classList.remove("drop");
+  const dt = (e as DragEvent).dataTransfer;
+  if (!dt) return;
+  const imgs = Array.from(dt.files).filter((f) => f.type.startsWith("image/"));
+  imgs.forEach(addImageFile);
+  const list = dt.getData("application/vnd.code.uri-list") || dt.getData("text/uri-list");
+  const uris = list.split(/\r?\n/).map((x) => x.trim()).filter((x) => x && !x.startsWith("#"));
+  if (uris.length && !imgs.length) vscode.postMessage({ type: "dropUris", uris });
+});
+
+function showUsage(used: number, max: number, model: string) {
+  if (!max) return;
+  const pct = Math.min(100, Math.round((used / max) * 100));
+  usageEl.hidden = false;
+  usageEl.textContent = `◔ ${pct}%`;
+  usageEl.className = "usage" + (pct >= 90 ? " full" : pct >= 70 ? " warn" : "");
+  usageEl.title = (S.usageTitle ?? "").replace("{0}", used.toLocaleString()).replace("{1}", max.toLocaleString()).replace("{2}", model);
+}
+
 function autoGrow() {
   input.style.height = "auto";
   input.style.height = Math.min(input.scrollHeight, 240) + "px";
@@ -137,7 +248,8 @@ function autoGrow() {
 input.addEventListener("input", () => {
   autoGrow();
   menuIndex = 0;
-  updateSkillMenu();
+  histPos = -1;
+  updateMenu();
 });
 input.addEventListener("blur", () => setTimeout(() => (skillMenu.hidden = true), 100));
 
@@ -318,17 +430,41 @@ function send() {
   input.value = "";
   autoGrow();
   setBusy(true);
-  vscode.postMessage({ type: "send", text, mode, permission, includeContext: inc.checked && !!ctxLabel.dataset.has });
+  if (sentHistory[sentHistory.length - 1] !== text) sentHistory.push(text);
+  sentHistory.splice(0, Math.max(0, sentHistory.length - 50));
+  vscode.setState({ ...(vscode.getState() ?? {}), sent: sentHistory });
+  histPos = -1;
+  sentThumbs = images.map((i) => i.url);
+  const imgs = images.map(({ mime, data }) => ({ mime, data }));
+  images = [];
+  renderAttach();
+  vscode.postMessage({ type: "send", text, mode, permission, includeContext: inc.checked && !!ctxLabel.dataset.has, images: imgs });
 }
 
-function addUser(text: string, context?: string, turn?: string) {
+/** Message text with @mentions as clickable chips. */
+function userHtml(text: string): string {
+  return esc(text)
+    .replace(/(^|\s)@([^\s@]+)/g, (_m, sp, p) => `${sp}<span class="mention" data-open="${p}">@${p}</span>`)
+    .replace(/\n/g, "<br>");
+}
+
+function addUser(text: string, context?: string, turn?: string, nImages = 0) {
   log.querySelector(".welcome")?.remove();
   const el = document.createElement("div");
   el.className = "msg user";
   if (turn) el.dataset.turn = turn;
   el.innerHTML = `${context ? `<div class="ref">📎 ${esc(context)}</div>` : ""}<div class="ubox">${
     turn ? `<button class="rewind" data-rewind="${esc(turn)}" title="${esc(S.rewind)}">↺</button>` : ""
-  }<div class="body">${esc(text).replace(/\n/g, "<br>")}</div></div>`;
+  }<div class="body">${userHtml(text)}</div></div>`;
+  if (nImages) {
+    const t = document.createElement("div");
+    t.className = "uimgs";
+    t.innerHTML = sentThumbs.length
+      ? sentThumbs.map((u) => `<img src="${u}" alt="">`).join("")
+      : `<span class="chip">🖼 ${esc((S.images ?? "{0}").replace("{0}", String(nImages)))}</span>`;
+    el.querySelector(".ubox")!.appendChild(t);
+  }
+  sentThumbs = [];
   log.appendChild(el);
   pending(true);
   scroll();
@@ -362,8 +498,10 @@ function restore(items: any[]) {
   log.innerHTML = "";
   currentCanApply = false;
   for (const it of items) {
-    if (it.kind === "user") {
-      addUser(it.text, it.context, it.turn);
+    if (it.kind === "notice") {
+      addNotice(it.text);
+    } else if (it.kind === "user") {
+      addUser(it.text, it.context, it.turn, it.images ?? 0);
       pending(false);
     } else if (it.kind === "ai") {
       begin({ ...it, id: -1, canApply: false });
@@ -388,6 +526,13 @@ function restore(items: any[]) {
   }
   if (!items.length) welcome();
   scroll();
+}
+
+function addNotice(text: string) {
+  const el = document.createElement("div");
+  el.className = "notice";
+  el.textContent = "ⓘ " + text;
+  log.appendChild(el);
 }
 
 function begin(m: { location: string; model: string; reason?: string; id: number; canApply: boolean; skills?: string[] }) {
@@ -429,6 +574,7 @@ window.addEventListener("message", (e) => {
       S = m.strings;
       mode = m.mode;
       skills = m.skills ?? [];
+      commands = m.commands ?? [];
       permission = m.permission ?? "ask";
       renderPerm();
       (document.getElementById("history") as HTMLButtonElement).title = S.history;
@@ -505,8 +651,39 @@ ${m.hasDiff ? `<button data-approve="diff">${esc(S.viewDiff)}</button>` : ""}<bu
     case "skills":
       skills = m.skills ?? [];
       break;
+    case "commands":
+      commands = m.commands ?? [];
+      break;
+    case "mentionResults": {
+      const tw = triggerWord();
+      if (m.seq !== mentionSeq || tw?.ch !== "@") break;
+      showMenu(
+        (m.items ?? []).map((x: { path: string; folder: boolean }) => ({
+          insert: "@" + x.path + (x.folder ? "" : " "),
+          label: x.path,
+          desc: "",
+          icon: x.folder ? "📁" : "📄",
+        })),
+      );
+      break;
+    }
+    case "insertText":
+      insertAtCursor(m.text);
+      break;
+    case "usage":
+      showUsage(m.used, m.max, m.model);
+      break;
+    case "notice":
+      pending(false);
+      addNotice(m.text);
+      scroll();
+      break;
+    case "mode":
+      mode = m.mode;
+      renderModes();
+      break;
     case "user":
-      addUser(m.text, m.context, m.turn);
+      addUser(m.text, m.context, m.turn, m.images ?? 0);
       setBusy(true);
       break;
     case "status":
@@ -553,6 +730,7 @@ ${m.hasDiff ? `<button data-approve="diff">${esc(S.viewDiff)}</button>` : ""}<bu
       setBusy(false);
       break;
     case "clear":
+      usageEl.hidden = true;
       codes.length = 0;
       log.innerHTML = "";
       welcome();
@@ -569,8 +747,14 @@ function setContext(label: string) {
 }
 
 document.addEventListener("click", (e) => {
+  const mention = (e.target as HTMLElement).closest<HTMLElement>("[data-open]");
+  if (mention) return vscode.postMessage({ type: "openFile", path: mention.dataset.open });
   const el = (e.target as HTMLElement).closest("button") as HTMLButtonElement | null;
   if (!el) return;
+  if (el.dataset.rmimg !== undefined) {
+    images.splice(Number(el.dataset.rmimg), 1);
+    return renderAttach();
+  }
   if (el.id === "send") return send();
   if (el.id === "new") return vscode.postMessage({ type: "newChat" });
   if (el.id === "history") return vscode.postMessage({ type: "history" });
@@ -620,20 +804,36 @@ input.addEventListener("keydown", (e) => {
     cyclePerm();
     return;
   }
-  if (!skillMenu.hidden && menuItems.length) {
+  if (!skillMenu.hidden && menu.length) {
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
-      menuIndex = (menuIndex + (e.key === "ArrowDown" ? 1 : menuItems.length - 1)) % menuItems.length;
-      updateSkillMenu();
+      menuIndex = (menuIndex + (e.key === "ArrowDown" ? 1 : menu.length - 1)) % menu.length;
+      showMenu(menu);
       return;
     }
     if ((e.key === "Enter" || e.key === "Tab") && !e.isComposing) {
       e.preventDefault();
-      chooseSkill(menuItems[menuIndex]);
+      chooseItem(menu[menuIndex]);
       return;
     }
     if (e.key === "Escape") {
       skillMenu.hidden = true;
+      return;
+    }
+  }
+  // ↑ / ↓: earlier messages, when the cursor is on the first / last line.
+  if ((e.key === "ArrowUp" || e.key === "ArrowDown") && !e.shiftKey && !e.altKey && sentHistory.length) {
+    const pos = input.selectionStart ?? 0;
+    const up = e.key === "ArrowUp";
+    const onEdge = up ? !input.value.slice(0, pos).includes("\n") : !input.value.slice(pos).includes("\n");
+    if (onEdge && (histPos >= 0 || (up && (!input.value || pos === 0)))) {
+      e.preventDefault();
+      if (histPos < 0) draft = input.value;
+      histPos = up ? Math.min(histPos + 1, sentHistory.length - 1) : histPos - 1;
+      input.value = histPos < 0 ? draft : sentHistory[sentHistory.length - 1 - histPos];
+      const end = up ? 0 : input.value.length;
+      input.setSelectionRange(end, end);
+      autoGrow();
       return;
     }
   }

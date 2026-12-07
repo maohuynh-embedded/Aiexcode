@@ -1,12 +1,23 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { loadConfig } from "@anthropic-ai/sdk/core/credentials";
 import { t } from "../i18n";
-import { AgentMessage, ChatMessage, ChatOptions, ChatResult, ModelInfo, Provider, ProviderError, ToolCall, ToolChatResult, ToolSpec } from "./types";
+import { ImageInput, AgentMessage, ChatMessage, ChatOptions, ChatResult, ModelInfo, Provider, ProviderError, ToolCall, ToolChatResult, ToolSpec } from "./types";
 
 export class MissingKeyError extends ProviderError {}
 
 /** How the extension reaches Claude: a pasted API key, or a browser sign-in made with the `ant` CLI. */
 export type ClaudeAuth = "key" | "signin" | "none";
+
+type ImageMime = "image/png" | "image/jpeg" | "image/gif" | "image/webp";
+
+/** Claude content: plain text, or images then text. */
+function claudeContent(text: string, images?: ImageInput[]): string | Anthropic.Beta.Messages.BetaContentBlockParam[] {
+  if (!images?.length) return text;
+  return [
+    ...images.map((i) => ({ type: "image" as const, source: { type: "base64" as const, media_type: i.mime as ImageMime, data: i.data } })),
+    { type: "text" as const, text },
+  ];
+}
 
 /** Claude through the official Anthropic SDK. Used only for advanced tasks. */
 export class ClaudeProvider implements Provider {
@@ -54,7 +65,7 @@ export class ClaudeProvider implements Provider {
     const system = messages.filter((m) => m.role === "system").map((m) => m.content).join("\n\n");
     const turns = messages
       .filter((m) => m.role !== "system")
-      .map((m) => ({ role: m.role as "user" | "assistant", content: m.content }));
+      .map((m) => ({ role: m.role as "user" | "assistant", content: m.role === "user" ? claudeContent(m.content, m.images) : m.content }));
 
     const stream = client.beta.messages.stream(
       {
@@ -115,7 +126,7 @@ export class ClaudeProvider implements Provider {
         else turns.push({ role: "assistant", content: m.content || "…" });
         continue;
       }
-      turns.push({ role: "user", content: m.content });
+      turns.push({ role: "user", content: claudeContent(m.content, m.images) });
     }
 
     const stream = client.beta.messages.stream(
