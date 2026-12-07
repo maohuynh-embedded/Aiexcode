@@ -114,7 +114,7 @@ AI Router also works inside VS Code's own Chat view (needs VS Code 1.104 or late
 
 ## Skills
 
-- **Skill pack:** this repository's `.ai-skills/` holds 33 short skills made for small local models (debugging, TDD, plans, review, embedded C, MISRA, RTOS, HardFault, CAN/UDS, ISO 26262, ISO/SAE 21434, ASPICE, AUTOSAR, requirements, 8D/FMEA, PDF, design and diagrams). Copy them to `~/.ai-router/skills/` to use them in every project. Sources and licenses: `.ai-skills/CREDITS.md`.
+- **Skill pack:** this repository's `.ai-skills/` holds 44 short skills made for small local models (debugging, TDD, plans, review, embedded C, MISRA, RTOS, HardFault, CAN/UDS, ISO 26262, ISO/SAE 21434, ASPICE, AUTOSAR, requirements, 8D/FMEA, PDF, design and diagrams, authorized security testing, decoding, firmware analysis, Python/Bash/Batch tools, test automation, log analysis). Copy them to `~/.ai-router/skills/` to use them in every project. Sources and licenses: `.ai-skills/CREDITS.md`.
 
 Copy the skills you already use with Claude, Codex/OpenAI or ChatGPT into a folder, and every AI here (local and Claude) reads them.
 

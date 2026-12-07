@@ -114,7 +114,7 @@ AI Router cũng chạy trong khung Chat sẵn có của VS Code (cần VS Code 1
 
 ## Skill
 
-- **Bộ skill:** thư mục `.ai-skills/` của repo này có 33 skill ngắn viết cho model local nhỏ (debug, TDD, kế hoạch, review, C nhúng, MISRA, RTOS, HardFault, CAN/UDS, ISO 26262, ISO/SAE 21434, ASPICE, AUTOSAR, yêu cầu, 8D/FMEA, PDF, thiết kế và sơ đồ). Chép vào `~/.ai-router/skills/` để dùng cho mọi project. Nguồn và license: `.ai-skills/CREDITS.md`.
+- **Bộ skill:** thư mục `.ai-skills/` của repo này có 44 skill ngắn viết cho model local nhỏ (debug, TDD, kế hoạch, review, C nhúng, MISRA, RTOS, HardFault, CAN/UDS, ISO 26262, ISO/SAE 21434, ASPICE, AUTOSAR, yêu cầu, 8D/FMEA, PDF, thiết kế và sơ đồ, kiểm thử bảo mật có phép, giải mã dữ liệu, phân tích firmware, tool Python/Bash/Batch, tự động hóa test, phân tích log). Chép vào `~/.ai-router/skills/` để dùng cho mọi project. Nguồn và license: `.ai-skills/CREDITS.md`.
 
 Chép các skill bạn đang dùng với Claude, Codex/OpenAI hay ChatGPT vào một thư mục, mọi AI ở đây (local và Claude) đều đọc được.
 
