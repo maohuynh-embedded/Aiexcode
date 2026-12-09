@@ -33,6 +33,6 @@ Optional: unzip `ai-router-skills.zip` into `~/.ai-router/skills/` for 79 skills
 - Live command output, background jobs, MCP servers.
 - Small-context local agent: repo map, observation masking, detailed skills on demand.
 - Chat in an editor tab.
-- Semantic search (RAG) over code, documents and PDFs with a local embedding model (new in 0.14.6).
+- Semantic search (RAG) over code, documents and PDFs with a local embedding model (0.14.2).
 
 Full list: CHANGELOG.md. Please report problems in Issues.
