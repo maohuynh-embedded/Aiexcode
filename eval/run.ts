@@ -4,13 +4,13 @@
 //
 //   npm run eval -- --model qwen2.5-coder:7b [--model llama3.1:8b] [--tasks c-*,py-low-stock]
 //                   [--url http://localhost:11434] [--ctx 16384] [--tool-mode auto|native|text]
-//                   [--repeat 1] [--timeout-min 10] [--keep] [--selftest]
+//                   [--repeat 1] [--timeout-min 10] [--keep] [--think] [--selftest]
 import { execSync, spawnSync } from "child_process";
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
 import {
-  agentSystemPrompt, bestPathMatch, checkArgs, clip, extractSearchReplace, extractTextToolCalls, maskObservations,
+  agentSystemPrompt, bestPathMatch, nudgeFor, checkArgs, clip, extractSearchReplace, extractTextToolCalls, maskObservations,
   replaceOnce, textToolsPrompt, toTextToolHistory, toolsFor, trimHistory,
 } from "../src/agentCore";
 import { OllamaProvider } from "../src/providers/ollama";
@@ -21,7 +21,7 @@ interface Task { id: string; fixture: string; prompt: string; check: string; max
 interface Result {
   model: string; task: string; run: number; success: boolean; steps: number; seconds: number;
   toolCalls: number; toolErrors: number; textCalls: number; searchReplace: number;
-  edits: number; editFails: number; fuzzyEdits: number; pathFixes: number;
+  edits: number; editFails: number; fuzzyEdits: number; pathFixes: number; nudges: number; writes: number;
   inputTokens: number; outputTokens: number; stopped: string; checkOutput: string; error?: string; textModeSwitches?: number;
 }
 
@@ -113,6 +113,7 @@ function makeTools(root: string, ctxTokens: number, stats: Result) {
           fs.mkdirSync(abs!, { recursive: true });
           return { ok: true, out: `Created ${rel}/` };
         case "write_file":
+          stats.writes++;
           fs.mkdirSync(path.dirname(abs!), { recursive: true });
           fs.writeFileSync(abs!, String(a.content));
           return { ok: true, out: `Wrote ${rel}` };
@@ -150,18 +151,19 @@ function runCheck(root: string, task: Task): { ok: boolean; out: string } {
   return { ok: res.status === 0, out: clip(`${res.stdout ?? ""}${res.stderr ?? ""}`.trim(), 1500) };
 }
 
-async function runTask(provider: OllamaProvider, model: string, task: Task, run: number, o: { ctx: number; toolMode: string; timeoutMs: number; keep: boolean }): Promise<Result> {
+async function runTask(provider: OllamaProvider, model: string, task: Task, run: number, o: { ctx: number; toolMode: string; timeoutMs: number; keep: boolean; think: boolean }): Promise<Result> {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), `airouter-eval-${task.id}-`));
   copyDir(path.join(EVAL, "fixtures", task.fixture), root);
   const stats: Result = {
     model, task: task.id, run, success: false, steps: 0, seconds: 0, toolCalls: 0, toolErrors: 0, textCalls: 0, searchReplace: 0,
-    edits: 0, editFails: 0, fuzzyEdits: 0, pathFixes: 0, inputTokens: 0, outputTokens: 0, stopped: "", checkOutput: "",
+    edits: 0, editFails: 0, fuzzyEdits: 0, pathFixes: 0, nudges: 0, writes: 0, inputTokens: 0, outputTokens: 0, stopped: "", checkOutput: "",
   };
   const tool = makeTools(root, o.ctx, stats);
   const agentsMd = fs.existsSync(path.join(root, "AGENTS.md")) ? fs.readFileSync(path.join(root, "AGENTS.md"), "utf8") : "";
   const system = agentSystemPrompt(root, os.platform(), "en", false, true, task.maxSteps) + (agentsMd ? `\n\nProject rules (AGENTS.md):\n${agentsMd}` : "");
   let messages: AgentMessage[] = [{ role: "system", content: system }, { role: "user", content: task.prompt }];
   let textTools = o.toolMode === "text";
+  let thinkNext = true;
   const withText = (msgs: AgentMessage[]): AgentMessage[] => {
     const h = toTextToolHistory(msgs);
     h[0] = { role: "system", content: `${(h[0] as { content: string }).content}\n\n${textToolsPrompt(TOOLS)}` };
@@ -176,8 +178,10 @@ async function runTask(provider: OllamaProvider, model: string, task: Task, run:
       messages = maskObservations(messages, 3, 3);
       messages = trimHistory(messages, Math.max(8000, (o.ctx - 8192 - 2500) * 3));
       let res: ToolChatResult;
+      const thinkNow = thinkNext;
+      thinkNext = true;
       try {
-        res = await provider.chatTools(model, textTools ? withText(messages) : messages, textTools ? [] : TOOLS, { signal: ac.signal, maxTokens: 8192, contextTokens: o.ctx, think: false });
+        res = await provider.chatTools(model, textTools ? withText(messages) : messages, textTools ? [] : TOOLS, { signal: ac.signal, maxTokens: 8192, contextTokens: o.ctx, think: o.think && thinkNow ? undefined : false });
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
         if (!textTools && o.toolMode === "auto" && /does not support tools|invalid (arguments|character|json)[^\n]*tool|repair failed|error parsing tool call|failed to parse tool/i.test(msg)) {
@@ -201,6 +205,15 @@ async function runTask(provider: OllamaProvider, model: string, task: Task, run:
         if (found.calls.length) res = { ...res, text: found.rest, toolCalls: found.calls.map((c) => ({ id: newCallId(), name: c.name, args: c.args })), stop: "tools" };
       }
       if (!res.toolCalls.length) {
+        const changed = stats.edits - stats.editFails + stats.writes;
+        const nudge = nudgeFor(res, { changed, nudges: stats.nudges, stepsLeft: task.maxSteps - step, canWrite: true });
+        if (nudge) {
+          stats.nudges++;
+          thinkNext = false;
+          if (res.text.trim()) messages.push({ role: "assistant", content: res.text });
+          messages.push({ role: "user", content: nudge });
+          continue;
+        }
         stats.stopped = "answered";
         break;
       }
@@ -257,11 +270,11 @@ function report(results: Result[], models: string[]): string {
   const pct = (a: number, b: number) => (b ? `${Math.round((a / b) * 100)}%` : "-");
   const avg = (xs: number[]) => (xs.length ? (xs.reduce((s, x) => s + x, 0) / xs.length).toFixed(1) : "-");
   const lines = [`# AI Router eval, ${new Date().toISOString().slice(0, 16).replace("T", " ")}`, ""];
-  lines.push("| Model | Success | Avg steps | Avg min | Tool errors | Edit fails / edits | Fuzzy edits | Text calls | SEARCH/REPLACE | Path fixes |", "|---|---|---|---|---|---|---|---|---|---|");
+  lines.push("| Model | Success | Avg steps | Avg min | Tool errors | Edit fails / edits | Fuzzy edits | Text calls | SEARCH/REPLACE | Path fixes | Nudges |", "|---|---|---|---|---|---|---|---|---|---|---|");
   for (const m of models) {
     const r = results.filter((x) => x.model === m);
     const sum = (k: keyof Result) => r.reduce((s, x) => s + (x[k] as number), 0);
-    lines.push(`| ${m} | ${r.filter((x) => x.success).length}/${r.length} (${pct(r.filter((x) => x.success).length, r.length)}) | ${avg(r.map((x) => x.steps))} | ${avg(r.map((x) => x.seconds / 60))} | ${sum("toolErrors")} | ${sum("editFails")}/${sum("edits")} | ${sum("fuzzyEdits")} | ${sum("textCalls")} | ${sum("searchReplace")} | ${sum("pathFixes")} |`);
+    lines.push(`| ${m} | ${r.filter((x) => x.success).length}/${r.length} (${pct(r.filter((x) => x.success).length, r.length)}) | ${avg(r.map((x) => x.steps))} | ${avg(r.map((x) => x.seconds / 60))} | ${sum("toolErrors")} | ${sum("editFails")}/${sum("edits")} | ${sum("fuzzyEdits")} | ${sum("textCalls")} | ${sum("searchReplace")} | ${sum("pathFixes")} | ${sum("nudges")} |`);
   }
   lines.push("", "## Per task", "", `| Task | ${models.join(" | ")} |`, `|---|${models.map(() => "---").join("|")}|`);
   for (const id of [...new Set(results.map((x) => x.task))]) {
@@ -288,7 +301,7 @@ async function main(): Promise<void> {
   }
   const url = opt("url", "http://localhost:11434")!;
   const provider = new OllamaProvider("ollama", "Ollama", url);
-  const o = { ctx: Number(opt("ctx", "16384")), toolMode: opt("tool-mode", "auto")!, timeoutMs: Number(opt("timeout-min", "10")) * 60000, keep: flag("keep") };
+  const o = { ctx: Number(opt("ctx", "16384")), toolMode: opt("tool-mode", "auto")!, timeoutMs: Number(opt("timeout-min", "10")) * 60000, keep: flag("keep"), think: flag("think") };
   const repeat = Number(opt("repeat", "1"));
   const outDir = path.resolve(opt("out", path.join(EVAL, "results"))!);
   fs.mkdirSync(outDir, { recursive: true });

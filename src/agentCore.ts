@@ -207,7 +207,7 @@ export function clip(text: string, max = 8000): string {
 
 /** Replaces exactly one occurrence. Returns undefined with a reason when it is missing or not unique. */
 export function replaceOnce(text: string, oldText: string, newText: string): { text?: string; error?: string; note?: string } {
-  if (!oldText) return { error: "old_text is empty" };
+  if (!oldText.trim()) return { error: "old_text is empty or only whitespace. Copy the exact lines to replace." };
   const first = text.indexOf(oldText);
   if (first >= 0) {
     if (text.indexOf(oldText, first + 1) >= 0) return { error: "old_text appears more than once. Include more surrounding lines." };
@@ -261,18 +261,46 @@ export function replaceOnce(text: string, oldText: string, newText: string): { t
       const fileIndent = fileLines[s].match(/^\s*/)![0];
       const oldIndent = (oldLines.find((l) => l.trim()) ?? "").match(/^\s*/)![0];
       let repl = n.replace(/^\n+|\n+$/g, "").split("\n");
-      if (fileIndent !== oldIndent) {
-        repl = repl.map((l) => {
-          if (!l.trim()) return l;
-          const rest = l.startsWith(oldIndent) ? l.slice(oldIndent.length) : l.trimStart();
-          return fileIndent + rest;
-        });
-      }
+      if (fileIndent !== oldIndent) repl = reindent(repl, oldLines, oldIndent, fileLines.slice(s, e), fileIndent);
       const out = [...fileLines.slice(0, s), ...(n.trim() ? repl : []), ...fileLines.slice(e)].join("\n");
       return { text: back(out), note: `matched ${lv.name} (lines ${s + 1}-${e})` };
     }
   }
   return { error: "old_text was not found in the file." + closestHint(fileLines, oldLines) };
+}
+
+/** Width of an indentation, tabs counted as `tab` columns. */
+function indentWidth(s: string, tab: number): number {
+  let w = 0;
+  for (const ch of s) w += ch === "\t" ? tab : 1;
+  return w;
+}
+
+/** Smallest indentation step used in some lines (for example 2 or 4 spaces), or `def`. */
+function indentStep(lines: string[], tab: number, def: number): number {
+  const ws = [...new Set(lines.filter((l) => l.trim()).map((l) => indentWidth(l.match(/^\s*/)![0], tab)))].sort((a, b) => a - b);
+  let step = 0;
+  for (let i = 1; i < ws.length; i++) if (ws[i] - ws[i - 1] > 0 && (!step || ws[i] - ws[i - 1] < step)) step = ws[i] - ws[i - 1];
+  return step || def;
+}
+
+/**
+ * Moves new_text to the file's indentation: the base indent of old_text becomes the file's, and deeper levels
+ * use the file's unit (tabs, or its own number of spaces) instead of the model's.
+ */
+function reindent(repl: string[], oldLines: string[], oldIndent: string, fileRegion: string[], fileIndent: string): string[] {
+  const useTabs = /^\t/.test(fileIndent) || fileRegion.some((l) => /^\t/.test(l));
+  const modelStep = indentStep(oldLines.concat(repl), 4, 4);
+  const fileUnit = useTabs ? "\t" : " ".repeat(indentStep(fileRegion, 4, modelStep));
+  const base = indentWidth(oldIndent, 4);
+  return repl.map((l) => {
+    if (!l.trim()) return l;
+    const ind = l.match(/^\s*/)![0];
+    const extra = Math.max(0, indentWidth(ind, 4) - base);
+    const levels = Math.floor(extra / modelStep);
+    const rest = " ".repeat(extra % modelStep);
+    return fileIndent + fileUnit.repeat(levels) + rest + l.trimStart();
+  });
 }
 
 /** The file lines most similar to old_text, so the model can copy them exactly next time. */
@@ -584,4 +612,26 @@ export function agentSystemPrompt(root: string, platform: string, lang: string, 
     ...(local ? localRules : [`You have at most ${maxSteps} tool steps.`]),
     lang === "vi" ? "Write your replies in Vietnamese." : "Write your replies in English.",
   ].join("\n");
+}
+
+/**
+ * What to tell a local model that ended a step without a tool call, or undefined to accept the end.
+ * Cases: an empty reply or one cut by the output limit (often all spent on thinking), and code printed
+ * in the answer instead of being written to a file while nothing has been changed yet.
+ */
+export function nudgeFor(r: { text: string; stop: string }, s: { changed: number; nudges: number; stepsLeft: number; canWrite: boolean }): string | undefined {
+  if (s.nudges >= 2 || s.stepsLeft <= 0) return undefined;
+  const text = r.text.trim();
+  if (!text || r.stop === "max_tokens") {
+    return s.changed > 0
+      ? "Your reply was empty or cut off. If the task is done, reply with a short summary; otherwise do the next step now with one tool call."
+      : "You stopped without doing the task. Do the next step now with one tool call (for example write_file to create the file). Keep the content short; do not explain first.";
+  }
+  const code = /```[^\n]*\n([\s\S]*?)```/g;
+  let longest = 0;
+  for (let m = code.exec(text); m; m = code.exec(text)) longest = Math.max(longest, m[1].split("\n").length);
+  if (s.canWrite && s.changed === 0 && longest >= 8) {
+    return "Do not print the code for the user. Save it in the project yourself: write_file for a new file, edit_file to change an existing one. Then run the check.";
+  }
+  return undefined;
 }

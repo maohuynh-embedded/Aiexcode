@@ -1,8 +1,12 @@
 # Changelog
 
 ## 0.14.7
-- Agent no longer ends silently when a local model spends its whole output on thinking or replies with nothing (seen with gemma4:12b after read_file): it is asked, without thinking, to do the next step with a tool call (up to 2 times); otherwise a clear message is shown.
-- C-only skills (cantata-unit-test, freertos, zephyr-rtos, rtos-firmware, jlink-debugging, autosar) are scoped to C/C++ files and python-tooling to Python, so they are no longer picked for TypeScript work.
+- Agent no longer ends silently when a local model spends its whole output on thinking or replies with nothing (seen with gemma4:12b after read_file): it is asked, without thinking, to do the next step (up to 2 times); otherwise a clear message is shown.
+- When a local model prints the code in its answer instead of writing the file (and nothing was changed yet), it is asked to save it with write_file/edit_file.
+- `edit_file` re-indents to the file's own unit: tabs stay tabs, 2-space text from the model becomes 4 spaces in a 4-space file. An old_text of only whitespace is refused instead of matching a blank line.
+- The fallback for broken tool-call JSON respects `agent.toolMode: native`.
+- C-only skills (cantata-unit-test, freertos, zephyr-rtos, rtos-firmware, jlink-debugging, autosar) are scoped to C/C++ files and python-tooling to Python.
+- Eval: same recovery as the extension, `--think` to leave thinking on, nudge count in the report.
 
 ## 0.14.6
 - Agent: when Ollama rejects a broken tool call ("invalid arguments in call to tool ... repair failed", HTTP 500, seen with gemma4), the step is asked again with the tools in the prompt and the call is read from the text, instead of stopping the run.

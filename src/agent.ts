@@ -4,7 +4,7 @@ import * as vscode from "vscode";
 import { previewDiff, resolveWorkspacePath, writeFileWithDiff } from "./apply";
 import { answerLang, AnswerSink, AssistantDeps, checkBudget, prices } from "./assistant";
 import {
-  bestPathMatch, checkArgs, clip, describeCall, agentSystemPrompt, extractTextToolCalls, extractSearchReplace, textToolsPrompt, toTextToolHistory, maskObservations, needsApproval, parseTodos, Permission, replaceOnce, Todo, toolsFor, trimHistory,
+  bestPathMatch, checkArgs, clip, describeCall, agentSystemPrompt, extractTextToolCalls, extractSearchReplace, nudgeFor, textToolsPrompt, toTextToolHistory, maskObservations, needsApproval, parseTodos, Permission, replaceOnce, Todo, toolsFor, trimHistory,
 } from "./agentCore";
 import { t } from "./i18n";
 import { formatHits } from "./ragCore";
@@ -430,7 +430,7 @@ export async function runAgent(deps: AssistantDeps, sink: AnswerSink, ui: AgentU
           // Broken tool-call JSON that the server could not repair (Ollama HTTP 500 "invalid arguments in call to tool"):
           // ask again with the tools in the prompt, so the call is read from the text instead.
           const badArgs = /invalid (arguments|character|json)[^\n]*tool|repair failed|error parsing tool call|failed to parse tool/i.test(msg);
-          if (online || textTools || !(badArgs || /does not support tools|tools? (are|is) not supported|tool.?use is not supported/i.test(msg))) throw err;
+          if (online || textTools || (badArgs && toolMode === "native") || !(badArgs || /does not support tools|tools? (are|is) not supported|tool.?use is not supported/i.test(msg))) throw err;
           deps.log.appendLine(badArgs ? `agent: ${model} wrote a broken tool call (${msg.slice(0, 160)}); using tools described in the prompt` : `agent: ${model} has no native tool calling; using tools described in the prompt`);
           textTools = true;
           res = await call();
@@ -474,16 +474,17 @@ export async function runAgent(deps: AssistantDeps, sink: AnswerSink, ui: AgentU
         }
       }
       if (!res.toolCalls.length) {
-        // A local model that used its whole output on thinking, or answered with nothing, before doing the task:
-        // ask it (without thinking) to do the next step instead of ending silently.
+        // A local model that spent its output on thinking, answered with nothing, or printed the code instead of
+        // writing it: ask once or twice (without thinking) for the next step instead of ending.
         const empty = !stripThinking(res.text).trim();
-        if (!online && (empty || res.stop === "max_tokens") && nudges < 2 && step < maxSteps) {
+        const nudge = online ? undefined : nudgeFor({ text: stripThinking(res.text), stop: res.stop }, { changed, nudges, stepsLeft: maxSteps - step, canWrite: !plan });
+        if (nudge) {
           nudges++;
           noThinkNext = true;
-          deps.log.appendLine(`agent: ${model} ended without a tool call (${res.stop}, ${res.outputTokens ?? "?"} output tokens); asking for the next step`);
+          deps.log.appendLine(`agent: ${model} ended a step without a tool call (${res.stop}, ${res.outputTokens ?? "?"} output tokens); asking for the next step`);
           sink.status(t("The model stopped without acting. Asking it to continue..."));
           if (!empty) messages.push({ role: "assistant", content: res.text });
-          messages.push({ role: "user", content: "You stopped without doing the task. Do the next step now with one tool call (for example write_file to create the file). Keep the content short; do not explain first." });
+          messages.push({ role: "user", content: nudge });
           continue;
         }
         if (empty && !finalText.trim()) sink.status(t("The model ended without an answer (output limit or empty reply). Try again, or turn off agent.showThinking for this model."));
