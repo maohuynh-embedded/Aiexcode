@@ -56,7 +56,8 @@ export class OllamaProvider implements Provider {
         suffix,
         stream: false,
         keep_alive: "30m",
-        options: { num_predict: opts.maxTokens ?? 64, temperature: 0.2, ...(opts.stop ? { stop: opts.stop } : {}) },
+        // Fixed 8K context: the default (2-4K) cuts the start of a long prefix, and a changing num_ctx reloads the model.
+        options: { num_ctx: 8192, num_predict: opts.maxTokens ?? 64, temperature: 0.2, ...(opts.stop ? { stop: opts.stop } : {}) },
       }),
     });
     return data.response ?? "";

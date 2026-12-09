@@ -289,12 +289,15 @@ async function runLocal(
       deps.log.appendLine(`  split input failed: ${msgOf(err)}`);
     }
   }
-  const contextTokens = Math.min(cap, Math.max(8192, Math.ceil(need / 1024) * 1024));
+  // Few sizes only: Ollama reloads the model whenever num_ctx changes, which costs seconds to minutes.
+  const contextTokens = Math.min(cap, [8192, 16384, 32768, 65536, 131072].find((x) => x >= need) ?? cap);
   const started = Date.now();
   try {
     const res = await local.provider.chat(local.profile.modelId, messages, {
       signal,
       contextTokens,
+      // Some local models never emit their stop token and repeat forever: cap the answer.
+      maxTokens: Math.max(2048, Math.min(16384, Math.floor(contextTokens / 2))),
       onToken: (s) => sink.append(s),
       onThinking: sink.thinking ? (s) => sink.thinking!(s) : undefined,
     });

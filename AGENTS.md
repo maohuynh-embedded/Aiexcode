@@ -8,7 +8,12 @@ VS Code extension that answers coding questions with local AI first (Ollama, LM 
 - Build: `npm run build` (esbuild: src/extension.ts → dist/extension.js, src/webview/chat.ts → media/chat.js)
 - Test: `npm test` (node:test, one file test/core.test.ts, mock HTTP servers on ports 314xx)
 - Package: `npm run package` → release/vsix/local-ai-router-<version>.vsix
-- Done when: `npx tsc --noEmit` and `npm test` pass (run them once when the change is complete).
+- Eval self-test: `npm run eval -- --selftest`; with a model: `npm run eval -- --model <ollama model>`
+- Done when: `npx tsc --noEmit`, `npm test` and `npm run eval -- --selftest` pass (run them once when the change is complete).
+
+## Workflow
+- Work on a branch (`feat/…`, `fix/…`, `skills/…`), open a pull request to `main`; never push to `main`. Merge only when CI is green and the owner has tested and approved (see CONTRIBUTING.md).
+- Version bump and CHANGELOG heading only in a `release/<version>` PR.
 
 ## Layout
 - src/extension.ts – activation, commands, wiring
@@ -29,4 +34,4 @@ VS Code extension that answers coding questions with local AI first (Ollama, LM 
 ## Do not
 - Edit dist/, media/chat.js or out/ (generated).
 - Commit .vsix files, secrets or node_modules; add session links to commit messages.
-- Push, tag or publish unless asked.
+- Push to `main`, tag or publish without an approved, green pull request.

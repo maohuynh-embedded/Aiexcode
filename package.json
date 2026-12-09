@@ -2,7 +2,7 @@
   "name": "local-ai-router",
   "displayName": "%displayName%",
   "description": "%description%",
-  "version": "0.14.7",
+  "version": "0.14.6",
   "publisher": "maohuynh",
   "license": "MIT",
   "icon": "media/icon.png",
@@ -574,6 +574,11 @@
           "type": "boolean",
           "default": true,
           "description": "%config.skills.includeToolFolders%"
+        },
+        "localAiRouter.skills.builtin": {
+          "type": "boolean",
+          "default": true,
+          "description": "%config.skills.builtin%"
         },
         "localAiRouter.skills.projectRules": {
           "type": "boolean",

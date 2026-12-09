@@ -7,8 +7,9 @@ tsconfig.json
 test
 release
 *.vsix
-.ai-skills
+.ai-skills/vscode-extension-dev/**
 .ai-commands
 .github
 AGENTS.md
 eval/**
+CONTRIBUTING.md

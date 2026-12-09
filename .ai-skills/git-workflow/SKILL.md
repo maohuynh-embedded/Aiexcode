@@ -10,3 +10,4 @@ description: Use git well: commits, branches, messages, merge, rebase, conflicts
 - Conflicts: understand both sides, keep both intents, run tests after resolving.
 - Do not rewrite shared history (no force push, no `reset --hard` on shared branches) unless the user asks.
 - Do not push, tag or publish unless asked.
+- Changes reach main only through a pull/merge request with green CI: see pull-request-workflow (GitHub) and gitlab-workflow.

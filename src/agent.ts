@@ -4,7 +4,7 @@ import * as vscode from "vscode";
 import { previewDiff, resolveWorkspacePath, writeFileWithDiff } from "./apply";
 import { answerLang, AnswerSink, AssistantDeps, checkBudget, prices } from "./assistant";
 import {
-  bestPathMatch, checkArgs, clip, describeCall, agentSystemPrompt, extractTextToolCalls, extractSearchReplace, nudgeFor, textToolsPrompt, toTextToolHistory, maskObservations, needsApproval, parseTodos, Permission, replaceOnce, Todo, toolsFor, trimHistory,
+  bestPathMatch, checkArgs, clip, describeCall, agentSystemPrompt, extractTextToolCalls, extractSearchReplace, nudgeFor, checkOverwrite, textToolsPrompt, toTextToolHistory, maskObservations, needsApproval, parseTodos, Permission, replaceOnce, Todo, toolsFor, trimHistory,
 } from "./agentCore";
 import { t } from "./i18n";
 import { formatHits } from "./ragCore";
@@ -44,6 +44,8 @@ export interface AgentRequest {
   always: Set<string>;
   /** A mentioned file is private (.aiignore): only a local model may see it. */
   privateFiles?: boolean;
+  /** Filled with one line per tool call ("✓ Read src/a.ts"), so the chat history keeps what was done. */
+  workLog?: string[];
 }
 
 function cfg() {
@@ -336,6 +338,14 @@ export async function runAgent(deps: AssistantDeps, sink: AnswerSink, ui: AgentU
         changed++;
         return { ok: true, out: `Created ${relOf(uri)}/` };
       case "write_file": {
+        let existing: string | undefined;
+        try {
+          existing = await readText(uri);
+        } catch {
+          existing = undefined;
+        }
+        const bad = checkOverwrite(existing, String(args.content));
+        if (bad) return { ok: false, out: bad };
         await ui.remember(uri);
         const ok = await writeFileWithDiff(uri, String(args.content), false);
         if (ok) changed++;
@@ -515,6 +525,7 @@ export async function runAgent(deps: AssistantDeps, sink: AnswerSink, ui: AgentU
         if (online && findSecrets(out).length) out = redactSecrets(out);
         if (call.name !== "todo_write") ui.toolEnd(call.id, result.ok, clip(result.out, 4000));
         messages.push({ role: "tool", toolCallId: call.id, name: call.name, content: out, isError: !result.ok });
+        if (call.name !== "todo_write") req.workLog?.push(`${result.ok ? "✓" : "✗"} ${summary}`);
       }
       // Time and step budget, so the model can plan (appended at the end: the prompt cache stays valid).
       const last = messages[messages.length - 1];

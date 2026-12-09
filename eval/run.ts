@@ -10,7 +10,7 @@ import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
 import {
-  agentSystemPrompt, bestPathMatch, nudgeFor, checkArgs, clip, extractSearchReplace, extractTextToolCalls, maskObservations,
+  agentSystemPrompt, bestPathMatch, nudgeFor, checkOverwrite, checkArgs, clip, extractSearchReplace, extractTextToolCalls, maskObservations,
   replaceOnce, textToolsPrompt, toTextToolHistory, toolsFor, trimHistory,
 } from "../src/agentCore";
 import { OllamaProvider } from "../src/providers/ollama";
@@ -112,11 +112,14 @@ function makeTools(root: string, ctxTokens: number, stats: Result) {
         case "make_dir":
           fs.mkdirSync(abs!, { recursive: true });
           return { ok: true, out: `Created ${rel}/` };
-        case "write_file":
+        case "write_file": {
+          const bad = checkOverwrite(fs.existsSync(abs!) ? fs.readFileSync(abs!, "utf8") : undefined, String(a.content));
+          if (bad) return { ok: false, out: bad };
           stats.writes++;
           fs.mkdirSync(path.dirname(abs!), { recursive: true });
           fs.writeFileSync(abs!, String(a.content));
           return { ok: true, out: `Wrote ${rel}` };
+        }
         case "edit_file": {
           stats.edits++;
           if (!fs.existsSync(abs!)) {

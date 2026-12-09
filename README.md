@@ -211,7 +211,7 @@ UI strings live in `package.nls.json` / `package.nls.vi.json` (commands, setting
 ## Build and test
 ```
 npm install
-npm test          # 62 tests with simulated Ollama, LM Studio, Claude servers
+npm test          # 67 tests with simulated Ollama, LM Studio, Claude servers
 npm run package   # builds the .vsix
 ```
 

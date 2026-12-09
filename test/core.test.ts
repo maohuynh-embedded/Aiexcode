@@ -437,7 +437,7 @@ test("apply: knows shell blocks, trees and the file a block is for", () => {
   assert.equal(b[4].path, undefined);
 });
 
-import { checkArgs, clip, extractSearchReplace, nudgeFor, isRiskyCommand, needsApproval, replaceOnce, trimHistory, TOOLS } from "../src/agentCore";
+import { agentHistoryTurn, checkArgs, checkOverwrite, clip, extractSearchReplace, nudgeFor, isRiskyCommand, needsApproval, replaceOnce, trimHistory, TOOLS } from "../src/agentCore";
 
 let toolBody: any;
 serve(31440, async (req, res) => {
@@ -1028,4 +1028,31 @@ test("nudgeFor: when a local model ends a step without a tool call", () => {
   assert.equal(nudgeFor({ text: "Done. Tests pass.", stop: "end" }, s), undefined);
   assert.equal(nudgeFor({ text: "", stop: "end" }, { ...s, nudges: 2 }), undefined);
   assert.equal(nudgeFor({ text: "", stop: "end" }, { ...s, stepsLeft: 0 }), undefined);
+});
+
+test("agentHistoryTurn keeps what the agent did for follow-ups", () => {
+  assert.equal(agentHistoryTurn("Done.", []), "Done.");
+  assert.equal(agentHistoryTurn("", []), "");
+  const h = agentHistoryTurn("", ["✓ Read src/shellCore.ts", "✗ Edit src/x.ts"], [
+    { content: "Write tests", status: "in_progress" },
+    { content: "Read file", status: "done" },
+  ]);
+  assert.match(h, /ended before a summary/);
+  assert.match(h, /Read src\/shellCore.ts/);
+  assert.match(h, /Write tests \(in progress\)/);
+  assert.doesNotMatch(h, /Read file$/m);
+  const many = agentHistoryTurn("ok", Array.from({ length: 40 }, (_, i) => `✓ step ${i}`));
+  assert.match(many, /10 earlier steps/);
+  assert.match(many, /step 39/);
+});
+
+test("checkOverwrite blocks write_file that would damage a file", () => {
+  const big = Array.from({ length: 60 }, (_, i) => `int f${i}(void) { return ${i}; }`).join("\n");
+  assert.equal(checkOverwrite(undefined, "new file"), undefined);
+  assert.equal(checkOverwrite("short", "x"), undefined);
+  assert.match(checkOverwrite(big, "int f0(void) { return 1; }\n// ... existing code ...\n")!, /placeholder/);
+  assert.match(checkOverwrite(big, "# rest of the file unchanged\n" + big)!, /placeholder/);
+  assert.match(checkOverwrite(big, "int a;\n")!, /shrink 60 lines to 1/);
+  assert.match(checkOverwrite(undefined, "<think>hmm</think>code")!, /think/);
+  assert.equal(checkOverwrite(big, big.replace("return 3", "return 4")), undefined);
 });

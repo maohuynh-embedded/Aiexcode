@@ -605,6 +605,7 @@ export function agentSystemPrompt(root: string, platform: string, lang: string, 
     "4. When all changes are made, run the build or tests once.",
     "5. Reply with the summary.",
     "Old tool outputs are removed after a few steps: keep important facts in todo_write notes. Keep command output short (| head -50, -q).",
+    "When an earlier turn lists agent steps or unfinished tasks, continue from there: do not redo finished steps or re-read files you already read unless you need exact lines to edit.",
   ];
   return [
     ...planRules,
@@ -632,6 +633,43 @@ export function nudgeFor(r: { text: string; stop: string }, s: { changed: number
   for (let m = code.exec(text); m; m = code.exec(text)) longest = Math.max(longest, m[1].split("\n").length);
   if (s.canWrite && s.changed === 0 && longest >= 8) {
     return "Do not print the code for the user. Save it in the project yourself: write_file for a new file, edit_file to change an existing one. Then run the check.";
+  }
+  return undefined;
+}
+
+/**
+ * The assistant turn kept in the chat history after an agent run: its answer plus what it did, so a
+ * follow-up such as "continue" knows which files were read or changed even when the run ended without
+ * a summary (step limit, empty reply, error).
+ */
+export function agentHistoryTurn(answer: string, workLog: string[], todos: Todo[] = [], maxLines = 30): string {
+  const a = answer.trim();
+  const open = todos.filter((x) => x.status !== "done");
+  if (!workLog.length && !open.length) return a;
+  const parts = [a || "(The run ended before a summary.)"];
+  if (workLog.length) {
+    const lines = workLog.length > maxLines ? [`... ${workLog.length - maxLines} earlier steps`, ...workLog.slice(-maxLines)] : workLog;
+    parts.push(`[Agent steps in this turn:\n${lines.join("\n")}]`);
+  }
+  if (open.length) parts.push(`[Unfinished tasks:\n${open.map((x) => `- ${x.content}${x.status === "in_progress" ? " (in progress)" : ""}`).join("\n")}]`);
+  return parts.join("\n\n");
+}
+
+/**
+ * Refuses a write_file that would damage an existing file: placeholders such as "... existing code ..."
+ * instead of the real code, thinking text, or a file cut to a small part of its size. Returns the reason.
+ */
+export function checkOverwrite(oldText: string | undefined, newText: string): string | undefined {
+  if (/<think>|<\/think>/.test(newText)) return "The content contains <think> text. Write only the file content.";
+  if (oldText === undefined || oldText.trim().length < 200) return undefined;
+  const placeholder = /^\s*(\/\/|#|\/\*|<!--|--)?\s*\.{3}\s*(rest of|existing|remaining|other|unchanged|previous)[^\n]*$|^\s*(\/\/|#)\s*(rest of (the )?(file|code)|existing code|keep (the )?rest)[^\n]*$/im;
+  if (placeholder.test(newText) && !placeholder.test(oldText)) {
+    return "The content has a placeholder (\"... existing code ...\") instead of the real code; it would delete that code. Use edit_file to change only the part you need, or write the complete file.";
+  }
+  const oldLines = oldText.trimEnd().split("\n").length;
+  const newLines = newText.trimEnd().split("\n").length;
+  if (oldLines >= 40 && newLines < oldLines * 0.4) {
+    return `This would shrink ${oldLines} lines to ${newLines}. If you meant to change only a part, use edit_file. If removing the rest is intended, delete it with edit_file in steps.`;
   }
   return undefined;
 }

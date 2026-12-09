@@ -1,6 +1,11 @@
 # Changelog
 
-## 0.14.7
+## Unreleased
+- Skills ship inside the extension (84 skills; `skills.builtin`): no skill pack to unzip. A project or user skill with the same name wins.
+- New skills: pull-request-workflow, gitlab-workflow, v-model-development, scrum-agile, release-versioning.
+- "Continue" works after an agent run: the chat history keeps the steps the agent took and its unfinished tasks, also when the run ended without a summary; the agent is told not to redo them.
+- `write_file` refuses to damage an existing file: placeholders like "... existing code ...", thinking text, or cutting a large file to a fraction (seen in Continue/Cline issues with Qwen models).
+- Local chat answers are capped (some models never stop); Ollama context sizes come in a few fixed steps, and inline suggestions use a fixed 8K context, so the model is not reloaded on every request and long prefixes are not cut.
 - Agent no longer ends silently when a local model spends its whole output on thinking or replies with nothing (seen with gemma4:12b after read_file): it is asked, without thinking, to do the next step (up to 2 times); otherwise a clear message is shown.
 - When a local model prints the code in its answer instead of writing the file (and nothing was changed yet), it is asked to save it with write_file/edit_file.
 - `edit_file` re-indents to the file's own unit: tabs stay tabs, 2-space text from the model becomes 4 spaces in a 4-space file. An old_text of only whitespace is refused instead of matching a blank line.
