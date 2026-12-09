@@ -14,9 +14,11 @@ cortex-m-hardfault-debugging, can-bus-and-uds, iso-26262, iso-21434, automotive-
 quality-problem-solving, software-design-architecture, uml-sysml-diagrams, reading-diagrams-and-schematics,
 state-machine-design, security-testing-pentest, embedded-automotive-security-testing, security-scanning-sast,
 data-decoding, binary-and-firmware-analysis, python-tooling, bash-scripting, windows-batch-powershell, test-automation,
-recurring-problem-prevention, log-analysis, unit-test-framework, agents-md, ai-agent-task-guide, rag-retrieval, vscode-extension-dev) are written for this project.
+recurring-problem-prevention, log-analysis, unit-test-framework, agents-md, ai-agent-task-guide, rag-retrieval, lang-c, lang-cpp, lang-rust, lang-python, lang-typescript, lang-go, lang-java-kotlin, lang-csharp, input-chunking, integration-testing, agent-tool-design, jira, jira-mcp, jira-report-bot, freertos, zephyr-rtos, jlink-debugging, test-reporting, coverage-check, cantata-unit-test, vscode-extension-dev) are written for this project.
 
 Security testing skills are for systems you own or are authorized to test.
 
 These are summaries for day-to-day work, not the normative text of ISO 26262, ISO/SAE 21434, ISO 14229, MISRA or ASPICE:
 check the standard for anything that goes into a safety or security case.
+
+Cantata is a product of QA Systems; Jira, Confluence and Rovo are products of Atlassian; J-Link, RTT, Ozone and SystemView are products of SEGGER. The skills only describe how to use them.

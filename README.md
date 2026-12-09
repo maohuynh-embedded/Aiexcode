@@ -33,7 +33,10 @@ A claude.ai Pro/Max subscription **cannot** be used by extensions: the Claude AP
 While you type, a local model proposes code as grey ghost text; press **Tab** to accept. It never uses Claude, so it costs no tokens.
 - Prefers models with FIM (fill-in-the-middle) support, e.g. `qwen2.5-coder:*-base`. Chat-only models also work, slower.
 - The status bar shows the model in use (`✨ qwen2.5-coder:1.5b-base`); click it to turn suggestions on/off.
-- Small files are sent whole, so suggestions reuse your existing functions and test style. After `test("`, `it(`, `{` or `=>` the suggestion can be a whole block (up to 25 lines).
+- Small files are sent whole, so suggestions reuse your existing functions and test style. After `test("`, `it(`, `{`, `=>` or a comment that describes what to write, the suggestion can be a whole block (up to 25 lines).
+- **Project context, like Continue:** each suggestion also gets, as comments in front of the code, the definitions of the functions and types used near the cursor (from the language server: C headers, Rust crates, TS modules...), the signatures of the files the current file includes or imports, and similar code from files you opened recently. `inlineSuggest.projectContext`, `inlineSuggest.contextChars`.
+- **Language aware:** the header uses the file's comment syntax, and a suggestion stops where the block ends (closing brace in C/C++/Rust/TS, dedent in Python).
+- **Fewer GPU calls:** while you type the characters of a suggestion, the rest is shown from a cache without asking the model again.
 - Reasoning models (Qwen 3.x...) are asked to answer without thinking, so they do not use up the length limit.
 - Nothing appears? Put the cursor there and run **AI Router: Check inline suggestions at cursor**: Output → AI Router shows the model, time and raw answer.
 - Settings: `localAiRouter.inlineSuggest.*` (model, debounce, length, `debugLog`).
@@ -106,6 +109,13 @@ Local models have small context windows, so the agent works like Aider and SWE-a
 - The local system prompt tells the model to map first, read by line range, and write early; the **local-context-budget** skill is always added for local agent runs when you have it.
 - **Skill details on demand**: a skill folder can hold `reference.md` next to `SKILL.md`. Its text is added while the skill budget allows (`skills.maxTokensLocal`, now 2500), and the agent can read the rest with the `read_skill` tool.
 
+## Small and older local models
+
+- **Tool calls written as text:** many local models (llama3.1, qwen2.5-coder...) print `{"name": "read_file", "arguments": {...}}` instead of a real tool call, sometimes after a sentence. The agent finds such JSON anywhere in the answer (plain, in a ```json block or in `<tool_call>` tags) and runs it when the name is one of its tools. Models without tool support get the tools described in the prompt instead (`agent.toolMode`: `auto`, `native`, `text`), so any local model can run the agent.
+- **Wrong paths:** when a model shortens or mangles a path (`project/README.md` for `rust_project/project/README.md`, or an absolute path from another machine), the file with the same ending is used, or the agent gets a list of candidates.
+- **Big inputs:** Ollama's default context is only a few thousand tokens and cuts longer input silently. The context window now grows with the input (up to `local.maxContextTokens`, 32K by default, and the model's limit). Input that is still too big is read in parts: each part is filtered for what the question needs, then the model answers from the result (`local.splitLargeInput`).
+- **Repo map from the language server:** `repo_map` and `file_outline` use the language server's symbols when one answers (exact for C macros, Rust generics, nested types) and fall back to regexes.
+
 ## Semantic search (RAG)
 
 The agent has a **semantic_search** tool: it finds the few passages of code, Markdown/text documents and PDFs that answer a question, so a local model does not need to read whole files.
@@ -132,13 +142,14 @@ AI Router also works inside VS Code's own Chat view (needs VS Code 1.104 or late
 
 ## Skills
 
-- **Skill pack:** this repository's `.ai-skills/` holds 47 short skills made for small local models (debugging, TDD, plans, review, embedded C, MISRA, RTOS, HardFault, CAN/UDS, ISO 26262, ISO/SAE 21434, ASPICE, AUTOSAR, requirements, 8D/FMEA, PDF, design and diagrams, authorized security testing, decoding, firmware analysis, Python/Bash/Batch tools, test automation, log analysis). Copy them to `~/.ai-router/skills/` to use them in every project. Sources and licenses: `.ai-skills/CREDITS.md`.
+- **Skill pack:** this repository's `.ai-skills/` holds 67 short skills made for small local models (one per language: C, C++, Rust, Python, TypeScript/JavaScript, Go, Java/Kotlin, C#; Jira REST/MCP and report bot, FreeRTOS, Zephyr, J-Link, Cantata, coverage, test reports, integration tests, input chunking, building tools for agents; debugging, TDD, plans, review, embedded C, MISRA, RTOS, HardFault, CAN/UDS, ISO 26262, ISO/SAE 21434, ASPICE, AUTOSAR, requirements, 8D/FMEA, PDF, design and diagrams, authorized security testing, decoding, firmware analysis, Python/Bash/Batch tools, test automation, log analysis). Copy them to `~/.ai-router/skills/` to use them in every project. Sources and licenses: `.ai-skills/CREDITS.md`.
 
 Copy the skills you already use with Claude, Codex/OpenAI or ChatGPT into a folder, and every AI here (local and Claude) reads them.
 
 - **Where:** your own folder `~/.ai-router/skills` (command "AI Router: Open skills folder" creates it with an example), the project's `.ai-skills/`, `.claude/skills/`, `.agents/skills/`, and also `~/.claude/skills`, `~/.codex/skills`.
 - **Formats:** a folder with `SKILL.md` (Claude / Codex skills, front matter `name` and `description`); `AGENTS.md`, `CLAUDE.md`, `.github/copilot-instructions.md`, `.cursorrules` (project rules, always used); ChatGPT custom GPT instructions pasted into a `.md` / `.txt` file (the first line is the description); JSON `{"name", "description", "instructions"}`.
-- **Use:** type `/` in the chat to pick a skill, e.g. `/commit-message`. Without `/name`, up to 2 skills whose name or description matches the question are added. The answer shows which skills were used.
+- **Use:** type `/` in the chat to pick a skill, e.g. `/commit-message`. Without `/name`, up to 2 skills whose name or description matches the question are added, by keywords and, with an embedding model installed (see RAG), by meaning (`skills.semanticSelect`). The answer shows which skills were used.
+- **Scope by language:** add `languages: [rust]` and/or `globs: ["**/*.rs", "**/Cargo.toml"]` to a skill's front matter (Copilot's `applyTo` and Cursor's `globs` are read too). Such a skill is only picked when the open file (or, for Markdown/no file, the project: `Cargo.toml`, `CMakeLists.txt`, `pyproject.toml`, `package.json`...) is in that language. `/name` always works.
 - **Learning:** the models are not retrained. The skill text is sent with each request (up to 1,500 tokens for local models, 6,000 for Claude, where it is cached). Edit a file and the next request uses the new version.
 
 ## How the router picks an AI

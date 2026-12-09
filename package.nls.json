@@ -94,5 +94,11 @@
   "config.rag.enabled": "Semantic search (RAG): the agent can search code, documents and PDFs by meaning with the semantic_search tool. The index is built locally and stored per workspace.",
   "config.rag.embeddingModel": "Embedding model on the local server (Ollama: run `ollama pull <name>`). nomic-embed-text for English, bge-m3 or qwen3-embedding:0.6b for Vietnamese and mixed documents. Changing it rebuilds the index. Without it, search uses keywords only.",
   "config.rag.include": "Glob of the files to index (empty: source code, md/txt/rst, config files and PDFs). PDFs need pdftotext (poppler).",
-  "config.rag.maxFiles": "At most this many files are indexed."
+  "config.rag.maxFiles": "At most this many files are indexed.",
+  "config.agent.toolMode": "How the agent calls tools. auto: native tool calls, and tool calls the model writes as JSON text are read too; models without tool support get the tools described in the prompt. native: only native tool calls. text: always describe the tools in the prompt (like Continue's system message tools).",
+  "config.inlineSuggest.projectContext": "Give suggestions project context like Continue: definitions of the symbols near the cursor (from the language server), signatures of included/imported files and similar code from recently opened files.",
+  "config.inlineSuggest.contextChars": "Characters of project context added in front of the code for each suggestion (0 = none).",
+  "config.skills.semanticSelect": "Pick skills by meaning with the RAG embedding model (in addition to keywords). Needs localAiRouter.rag.embeddingModel installed.",
+  "config.local.maxContextTokens": "Largest context window asked from a local model (Ollama num_ctx). The window grows with the input up to this value and the model's limit.",
+  "config.local.splitLargeInput": "When the input is larger than the local model's context, read it in parts, keep what the question needs, then answer (instead of the model silently cutting it)."
 }

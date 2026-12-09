@@ -14,6 +14,9 @@ export interface Skill {
   always: boolean;
   /** Longer details (reference.md next to SKILL.md), added when the budget allows or read with read_skill. */
   reference?: string;
+  /** Scope (front matter `languages`, `globs`, `applyTo`, `paths`): VS Code language ids and file globs. */
+  languages?: string[];
+  globs?: string[];
 }
 
 /** Files that hold rules for the whole project rather than one skill. */
@@ -101,7 +104,11 @@ export function parseSkill(path: string, text: string): Skill | undefined {
   }
   const isSkillMd = lower === "skill.md";
   const name = meta.name || (isSkillMd ? parentName(path) : stem(file));
+  const languages = parseList(meta.languages ?? meta.language ?? meta.langs).map(normLang);
+  const globs = parseList(meta.globs ?? meta.applyto ?? meta.paths ?? meta.files).filter((g) => g !== "**" && g !== "**/*");
   return {
+    ...(languages.length ? { languages } : {}),
+    ...(globs.length ? { globs } : {}),
     name: slug(name),
     description: meta.description || firstLine(body),
     body: body.trim(),
@@ -109,6 +116,90 @@ export function parseSkill(path: string, text: string): Skill | undefined {
     source: isSkillMd ? "claude" : /\.instructions\.md$/i.test(file) ? "gpt" : "text",
     always: /^(true|yes|always)$/i.test(meta.always ?? meta.alwaysapply ?? ""),
   };
+}
+
+/** `[a, b]`, `a, b`, `"a" "b"` or YAML `- a - b` (folded by frontMatter) as a list. */
+export function parseList(v: string | undefined): string[] {
+  if (!v) return [];
+  return v
+    .replace(/^\[|\]$/g, "")
+    .split(/[,\s]+/)
+    .map((x) => x.replace(/^["']|["']$/g, "").trim())
+    .filter((x) => x && x !== "-");
+}
+
+const LANG_ALIASES: Record<string, string> = {
+  rs: "rust", "c++": "cpp", cxx: "cpp", cc: "cpp", hpp: "cpp", h: "c", py: "python", ts: "typescript", tsx: "typescriptreact",
+  js: "javascript", jsx: "javascriptreact", "c#": "csharp", cs: "csharp", sh: "shellscript", bash: "shellscript", shell: "shellscript",
+  ps1: "powershell", batch: "bat", cmd: "bat", golang: "go", kt: "kotlin", md: "markdown", yml: "yaml",
+};
+export function normLang(l: string): string {
+  const x = l.toLowerCase().trim();
+  return LANG_ALIASES[x] ?? x;
+}
+
+/** Languages in the same family (a C skill also fits C++, TypeScript fits JavaScript...). */
+function sameFamily(a: string, b: string): boolean {
+  const fam = (x: string) =>
+    ({ c: "c", cpp: "c", "objective-c": "c", typescript: "js", typescriptreact: "js", javascript: "js", javascriptreact: "js" })[x] ?? x;
+  return fam(a) === fam(b);
+}
+
+/** Simple glob → RegExp: `**`, `*`, `?`, `{a,b}`. A glob without "/" matches the file name anywhere. */
+export function globToRegExp(glob: string): RegExp {
+  let g = glob.trim().replace(/^\.\//, "");
+  if (!g.includes("/")) g = "**/" + g;
+  let re = "";
+  for (let i = 0; i < g.length; i++) {
+    const c = g[i];
+    if (c === "*" && g[i + 1] === "*") {
+      re += g[i + 2] === "/" ? "(?:.*/)?" : ".*";
+      i += g[i + 2] === "/" ? 2 : 1;
+    } else if (c === "*") re += "[^/]*";
+    else if (c === "?") re += "[^/]";
+    else if (c === "{") {
+      const end = g.indexOf("}", i);
+      re += "(?:" + g.slice(i + 1, end).split(",").map((x) => x.replace(/[.+^$()|[\]\\]/g, "\\$&").replace(/\*/g, "[^/]*")).join("|") + ")";
+      i = end;
+    } else re += c.replace(/[.+^$()|[\]\\]/g, "\\$&");
+  }
+  return new RegExp("^" + re + "$", "i");
+}
+
+/** Code languages: when the open file is one of them, it decides the scope; otherwise the project's languages do. */
+const PROSE = new Set(["markdown", "plaintext", "json", "jsonc", "yaml", "toml", "ini", "log", "xml", "html", "csv"]);
+
+/**
+ * Whether a scoped skill fits the context. Unscoped skills always fit. With no known language and
+ * no file, everything fits (nothing to filter on).
+ */
+export function skillInScope(s: Skill, ctx: { languages: string[]; files: string[] }): boolean {
+  if (!s.languages?.length && !s.globs?.length) return true;
+  if (!ctx.languages.length && !ctx.files.length) return true;
+  if (s.languages?.some((l) => ctx.languages.some((c) => l === c || sameFamily(l, c)))) return true;
+  if (s.globs?.length && ctx.files.some((f) => s.globs!.some((g) => globToRegExp(g).test(f.replace(/\\/g, "/"))))) return true;
+  return false;
+}
+
+/** Languages of the context: the open file's when it is code, else the project's (from marker files). */
+export function contextLanguages(fileLanguage: string | undefined, projectLanguages: string[]): string[] {
+  const f = fileLanguage ? normLang(fileLanguage) : undefined;
+  if (f && !PROSE.has(f)) return [f];
+  return projectLanguages.map(normLang);
+}
+
+/** Project languages from marker files at the root (Cargo.toml → rust, CMakeLists.txt → c/cpp...). */
+export function projectLanguagesFrom(files: string[]): string[] {
+  const has = (re: RegExp) => files.some((f) => re.test(f));
+  const out: string[] = [];
+  if (has(/(^|\/)Cargo\.toml$/)) out.push("rust");
+  if (has(/(^|\/)(CMakeLists\.txt|Makefile|.*\.(c|h|cpp|hpp|ioc|uvprojx|ewp))$/i)) out.push("c", "cpp");
+  if (has(/(^|\/)(pyproject\.toml|requirements\.txt|setup\.py|Pipfile)$/)) out.push("python");
+  if (has(/(^|\/)(package\.json|tsconfig\.json)$/)) out.push("typescript", "javascript");
+  if (has(/(^|\/)go\.mod$/)) out.push("go");
+  if (has(/(^|\/)(pom\.xml|build\.gradle(\.kts)?)$/)) out.push("java", "kotlin");
+  if (has(/\.(csproj|sln)$/)) out.push("csharp");
+  return Array.from(new Set(out));
 }
 
 /** Lowercase words without Vietnamese accents; short and common words are dropped. */
@@ -121,6 +212,9 @@ export function words(text: string): string[] {
     .split("-")
     .filter((w) => w.length > 2 && !STOP.has(w));
 }
+
+/** Cosine similarity from which a skill is picked by meaning alone (normalized embeddings). */
+export const SEMANTIC_MIN = 0.6;
 
 /** `/name` mentions typed in the question. */
 export function mentionedSkills(question: string): string[] {
@@ -140,7 +234,17 @@ export function stripMentions(question: string, names: string[]): string {
 export function selectSkills(
   skills: Skill[],
   question: string,
-  opts: { language?: string; auto?: boolean; maxAuto?: number } = {},
+  opts: {
+    language?: string;
+    auto?: boolean;
+    maxAuto?: number;
+    /** Languages of the context (see contextLanguages); scoped skills outside them are skipped. */
+    languages?: string[];
+    /** Files of the context (open file, @mentions), for `globs`. */
+    files?: string[];
+    /** Similarity (0..1) of each skill's description to the question, by skill path (embeddings). */
+    semantic?: Map<string, number>;
+  } = {},
 ): { selected: Skill[]; mentioned: string[] } {
   const byName = new Map(skills.map((s) => [s.name, s]));
   const mentioned = mentionedSkills(question).filter((n) => byName.has(n));
@@ -149,18 +253,26 @@ export function selectSkills(
   for (const n of mentioned) chosen.set(byName.get(n)!.path, byName.get(n)!);
 
   if (opts.auto !== false && !mentioned.length) {
-    const q = new Set(words(question + " " + (opts.language ?? "")));
+    // The language is no longer a keyword of the question: scope filters by language instead.
+    const q = new Set(words(question));
+    const ctx = { languages: opts.languages ?? (opts.language ? contextLanguages(opts.language, []) : []), files: opts.files ?? [] };
     const scored = skills
-      .filter((s) => !s.always && !chosen.has(s.path))
+      .filter((s) => !s.always && !chosen.has(s.path) && skillInScope(s, ctx))
       .map((s) => {
         const nameWords = words(s.name);
         const descWords = new Set(words(s.description));
         let score = 0;
         for (const w of nameWords) if (q.has(w)) score += 2;
         for (const w of descWords) if (q.has(w)) score += 1;
-        return { s, score };
+        const keyword = score;
+        // A skill made for this language wins over a general one with the same score.
+        if (keyword > 0 && (s.languages?.length || s.globs?.length)) score += 1;
+        const sim = opts.semantic?.get(s.path);
+        const semanticHit = sim !== undefined && sim >= SEMANTIC_MIN;
+        if (sim !== undefined) score += Math.max(0, sim - 0.3) * 10;
+        return { s, score, ok: keyword >= 2 || semanticHit };
       })
-      .filter((x) => x.score >= 2)
+      .filter((x) => x.ok)
       .sort((a, b) => b.score - a.score)
       .slice(0, opts.maxAuto ?? 2);
     for (const x of scored) chosen.set(x.s.path, x.s);

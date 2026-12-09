@@ -10,7 +10,7 @@ import {
 import { fmtTokens, Prices, UsageTracker } from "./usage";
 import type { ApplyTarget } from "./apply";
 import type { SkillLibrary } from "./skills";
-import { renderSkills, selectSkills, Skill, stripMentions } from "./skillsCore";
+import { contextLanguages, mentionedSkills, renderSkills, selectSkills, Skill, stripMentions } from "./skillsCore";
 
 /** Where an answer is shown: the chat panel (or any other view) implements this. */
 export interface AnswerSink {
@@ -63,11 +63,18 @@ export interface Job {
 }
 
 /** Picks the skills for a question and removes the /name mentions from it. */
-export function pickSkills(deps: AssistantDeps, question: string, language?: string): { skills: Skill[]; question: string } {
+export async function pickSkills(deps: AssistantDeps, question: string, language?: string, files: string[] = []): Promise<{ skills: Skill[]; question: string }> {
   if (!deps.skills.enabled()) return { skills: [], question };
   const c = cfg();
+  const ed = vscode.window.activeTextEditor;
+  const lang = language ?? ed?.document.languageId;
+  const ctxFiles = [...files, ...(ed && ed.document.uri.scheme === "file" ? [vscode.workspace.asRelativePath(ed.document.uri, false)] : [])];
+  const auto = c.get<boolean>("skills.autoSelect", true) && !mentionedSkills(question).length;
+  const [projectLangs, semantic] = await Promise.all([deps.skills.projectLanguages(), auto ? deps.skills.similarity(stripMentions(question, [])) : undefined]);
   const { selected, mentioned } = selectSkills(deps.skills.all, question, {
-    language,
+    languages: contextLanguages(lang, projectLangs),
+    files: ctxFiles,
+    semantic,
     auto: c.get<boolean>("skills.autoSelect", true),
     maxAuto: c.get<number>("skills.maxAuto", 2),
   });
@@ -258,11 +265,36 @@ async function runLocal(
   deps: AssistantDeps, sink: AnswerSink, local: LocalCandidate, job: Job, reason: string,
 ): Promise<{ ok: boolean; aborted: boolean; text: string }> {
   const signal = sink.begin({ location: "local", model: local.profile.modelId, reason, skills: job.skills?.map((s) => s.name) });
-  const messages = messagesOf(job, "local");
+  // Context window: as big as the input needs, up to the model's limit and the user's cap.
+  const cap = Math.min(local.profile.contextLength ?? 8192, cfg().get<number>("local.maxContextTokens", 32768));
+  const reserve = 2048;
+  let messages = messagesOf(job, "local");
+  let need = estimateTokens(messages.map((m) => m.content).join("\n")) + reserve;
+  if (need > cap && job.context && cfg().get<boolean>("local.splitLargeInput", true)) {
+    // Too big for the model: read the input in parts, keep what the question needs, then answer.
+    try {
+      const r = await compressContext(local, job.question, job.context, signal, {
+        contextTokens: cap,
+        force: true,
+        onPart: (i, n) => sink.status(t("The input is larger than the model's context: reading part {0}/{1}...", i, n)),
+      });
+      deps.log.appendLine(`  split input: ${r.beforeTokens} → ${r.afterTokens} tokens`);
+      messages = messagesOf({ ...job, context: r.context }, "local");
+      need = estimateTokens(messages.map((m) => m.content).join("\n")) + reserve;
+    } catch (err) {
+      if (isAbort(err)) {
+        sink.end(t("Stopped"));
+        return { ok: true, aborted: true, text: "" };
+      }
+      deps.log.appendLine(`  split input failed: ${msgOf(err)}`);
+    }
+  }
+  const contextTokens = Math.min(cap, Math.max(8192, Math.ceil(need / 1024) * 1024));
   const started = Date.now();
   try {
     const res = await local.provider.chat(local.profile.modelId, messages, {
       signal,
+      contextTokens,
       onToken: (s) => sink.append(s),
       onThinking: sink.thinking ? (s) => sink.thinking!(s) : undefined,
     });
@@ -270,7 +302,7 @@ async function runLocal(
     const outTok = res.outputTokens ?? estimateTokens(res.text);
     sink.end(t("{0} s · local, no Claude tokens used", secs(started)));
     await deps.usage.recordLocal(inTok, outTok);
-    sink.contextUsage?.(inTok + outTok, local.profile.contextLength ?? 8192, local.profile.modelId);
+    sink.contextUsage?.(inTok + outTok, contextTokens, local.profile.modelId);
     return { ok: !looksPoor(res.text), aborted: false, text: res.text };
   } catch (err) {
     if (isAbort(err)) {
@@ -397,7 +429,7 @@ export async function ask(deps: AssistantDeps, opts: { kind?: TaskKind; forceOnl
     question = q;
     shown = q;
   }
-  const picked = pickSkills(deps, question, g.language);
+  const picked = await pickSkills(deps, question, g.language);
   const sink = await deps.sink();
   sink.user(shown, g.label, g.target);
   await runJob(

@@ -290,3 +290,133 @@ export function describeCall(tool: string, args: Record<string, unknown>): strin
       return p;
   }
 }
+
+/**
+ * Tool calls written as text. Small local models (llama3.1:8b, some Qwen/Gemma builds) often print
+ * {"name": "edit_file", "parameters": {...}} (or "arguments", in a ```json block, in <tool_call> tags
+ * or as a list) instead of using the native tool-call field. Only names in `toolNames` count.
+ * Returns the calls and the text without them.
+ */
+export function extractTextToolCalls(text: string, toolNames: Set<string>): { calls: { name: string; args: Record<string, unknown> }[]; rest: string } {
+  const calls: { name: string; args: Record<string, unknown> }[] = [];
+  const spans: [number, number][] = [];
+  const take = (v: unknown): boolean => {
+    if (Array.isArray(v)) {
+      const found = v.map(take);
+      return found.length > 0 && found.every(Boolean);
+    }
+    if (!v || typeof v !== "object") return false;
+    let o = v as Record<string, unknown>;
+    if (o.function && typeof o.function === "object") o = o.function as Record<string, unknown>; // {"type":"function","function":{...}}
+    const name = typeof o.name === "string" ? o.name : typeof o.tool === "string" ? o.tool : undefined;
+    if (!name || !toolNames.has(name)) return false;
+    let args = o.parameters ?? o.arguments ?? o.args ?? o.input ?? {};
+    if (typeof args === "string") {
+      try {
+        args = JSON.parse(args);
+      } catch {
+        return false;
+      }
+    }
+    if (!args || typeof args !== "object" || Array.isArray(args)) return false;
+    calls.push({ name, args: args as Record<string, unknown> });
+    return true;
+  };
+  // Scan every balanced {...} or [...] at the top level, ignoring braces inside strings.
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (ch !== "{" && ch !== "[") continue;
+    const end = balancedEnd(text, i);
+    if (end < 0) continue;
+    const chunk = text.slice(i, end + 1);
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(chunk);
+    } catch {
+      continue;
+    }
+    const before = calls.length;
+    if (take(parsed)) {
+      spans.push([i, end + 1]);
+      i = end;
+    } else calls.length = before;
+  }
+  let rest = text;
+  for (const [a, b] of spans.reverse()) rest = rest.slice(0, a) + rest.slice(b);
+  rest = rest.replace(/```(json|tool_call|javascript)?\s*```/gi, "").replace(/<\/?(tool_call|function_call|tools?)>/gi, "").replace(/<\|python_tag\|>/g, "").trim();
+  return { calls, rest };
+}
+
+function balancedEnd(s: string, start: number): number {
+  const stack: string[] = [];
+  let inStr = false;
+  for (let i = start; i < s.length; i++) {
+    const c = s[i];
+    if (inStr) {
+      if (c === "\\") i++;
+      else if (c === '"') inStr = false;
+      continue;
+    }
+    if (c === '"') inStr = true;
+    else if (c === "{" || c === "[") stack.push(c === "{" ? "}" : "]");
+    else if (c === "}" || c === "]") {
+      if (stack.pop() !== c) return -1;
+      if (!stack.length) return i;
+    }
+  }
+  return -1;
+}
+
+/**
+ * "System message tools" (as Continue calls them): for models without native tool calling, the tools
+ * are described in the system prompt and the model answers with a JSON tool call in its text.
+ */
+export function textToolsPrompt(tools: ToolSpec[]): string {
+  const list = tools
+    .map((t) => {
+      const props = Object.entries(t.parameters.properties ?? {})
+        .map(([k, v]) => `${k}${(t.parameters.required ?? []).includes(k) ? "" : "?"}: ${(v as { type?: string }).type ?? "any"}`)
+        .join(", ");
+      return `- ${t.name}(${props}): ${t.description}`;
+    })
+    .join("\n");
+  return [
+    "TOOLS. To use a tool, reply with ONLY this JSON in a ```json block, then stop and wait for the result:",
+    '```json\n{"name": "<tool name>", "parameters": {<arguments>}}\n```',
+    "One tool call per reply. When the task is done, reply with plain text (no JSON).",
+    "Available tools:",
+    list,
+  ].join("\n");
+}
+
+/** History for a model that uses text tools: tool calls become JSON text, tool results become user messages. */
+export function toTextToolHistory(messages: AgentMessage[]): AgentMessage[] {
+  return messages.map((m) => {
+    if (m.role === "assistant" && m.toolCalls?.length) {
+      const calls = m.toolCalls.map((c) => "```json\n" + JSON.stringify({ name: c.name, parameters: c.args }) + "\n```").join("\n");
+      return { role: "assistant", content: [m.content, calls].filter((x) => x.trim()).join("\n") };
+    }
+    if (m.role === "tool") return { role: "user", content: `Result of ${m.name}${m.isError ? " (error)" : ""}:\n${m.content}` };
+    return m;
+  });
+}
+
+/**
+ * Small models often shorten or mangle paths ("project/README.md" for "rust_project/project/README.md",
+ * or an absolute path from another machine). Picks the workspace file whose path ends with the most
+ * segments of the wanted path. Returns undefined when none or several match equally well.
+ */
+export function bestPathMatch(wanted: string, candidates: string[]): { match?: string; options: string[] } {
+  const segs = wanted.replace(/\\/g, "/").split("/").filter((s) => s && s !== ".");
+  if (!segs.length) return { options: [] };
+  const score = (c: string) => {
+    const cs = c.replace(/\\/g, "/").split("/");
+    let n = 0;
+    while (n < segs.length && n < cs.length && cs[cs.length - 1 - n] === segs[segs.length - 1 - n]) n++;
+    return n;
+  };
+  const scored = candidates.map((c) => ({ c, s: score(c) })).filter((x) => x.s > 0).sort((a, b) => b.s - a.s || a.c.length - b.c.length);
+  if (!scored.length) return { options: [] };
+  const top = scored.filter((x) => x.s === scored[0].s);
+  return { match: top.length === 1 ? top[0].c : undefined, options: scored.slice(0, 5).map((x) => x.c) };
+}

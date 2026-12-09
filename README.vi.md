@@ -106,6 +106,15 @@ Model local có context nhỏ, nên agent làm giống Aider và SWE-agent:
 - Prompt cho model local yêu cầu xem bản đồ trước, đọc theo khoảng dòng, viết sớm; skill **local-context-budget** luôn được thêm vào khi agent chạy local (nếu bạn có skill này).
 - **Chi tiết skill khi cần**: thư mục skill có thể có `reference.md` cạnh `SKILL.md`. Nội dung được thêm khi còn ngân sách (`skills.maxTokensLocal`, nay là 2500), phần còn lại agent đọc bằng công cụ `read_skill`.
 
+## Model local nhỏ và đời cũ
+
+- **Lệnh gọi tool in ra thành chữ:** nhiều model local (llama3.1, qwen2.5-coder...) in `{"name": "read_file", "arguments": {...}}` thay vì gọi tool thật, đôi khi sau một câu văn. Agent tìm JSON đó ở bất kỳ đâu trong câu trả lời (JSON trần, khối ```json hoặc `<tool_call>`) và chạy nếu tên có trong danh sách tool. Model không hỗ trợ tool thì được mô tả tool ngay trong prompt (`agent.toolMode`: `auto`, `native`, `text`), nên model local nào cũng chạy được agent.
+- **Đường dẫn sai:** khi model rút gọn hoặc làm hỏng đường dẫn (`project/README.md` thay cho `rust_project/project/README.md`, hay đường dẫn tuyệt đối của máy khác), extension dùng file có phần đuôi giống, hoặc đưa danh sách file gần đúng cho agent.
+- **Input lớn:** context mặc định của Ollama chỉ vài nghìn token và tự cắt phần dư. Giờ context tăng theo độ dài input (tối đa `local.maxContextTokens`, mặc định 32K, và giới hạn của model). Input vẫn quá lớn thì được đọc từng phần, giữ lại phần câu hỏi cần rồi mới trả lời (`local.splitLargeInput`).
+- **Repo map từ language server:** `repo_map` và `file_outline` dùng symbol của language server khi có (chính xác với macro C, generic Rust, kiểu lồng nhau), không có thì dùng regex.
+- **Gợi ý khi gõ giống Continue:** mỗi gợi ý kèm định nghĩa các hàm/kiểu dùng gần con trỏ, chữ ký các file được include/import và code tương tự trong file mở gần đây; dừng đúng chỗ kết thúc khối theo ngôn ngữ; gõ tiếp theo gợi ý thì dùng lại cache, không gọi model (đỡ GPU).
+- **Skill theo ngôn ngữ:** thêm `languages: [rust]` và/hoặc `globs: ["**/*.rs"]` vào front matter của skill (đọc cả `applyTo` của Copilot, `globs` của Cursor). Skill đó chỉ được chọn khi file đang mở (hoặc project, nếu đang ở file Markdown/không mở file) đúng ngôn ngữ. Có model embedding thì skill còn được chọn theo nghĩa. `/tên-skill` luôn dùng được.
+
 ## Tìm kiếm theo nghĩa (RAG)
 
 Agent có tool **semantic_search**: tìm vài đoạn code, tài liệu Markdown/text và PDF trả lời đúng câu hỏi, nên model local không phải đọc cả file.

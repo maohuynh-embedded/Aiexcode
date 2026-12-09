@@ -1,7 +1,7 @@
 import * as os from "os";
 import * as vscode from "vscode";
 import { t } from "./i18n";
-import { parseSkill, Skill } from "./skillsCore";
+import { parseSkill, projectLanguagesFrom, Skill } from "./skillsCore";
 
 const MAX_FILES = 300;
 const MAX_BYTES = 256 * 1024;
@@ -92,6 +92,60 @@ export class SkillLibrary implements vscode.Disposable {
 
   get all(): Skill[] {
     return this.skills;
+  }
+
+  private langs: string[] | undefined;
+  private langsAt = 0;
+  /** Languages of the workspace, from marker files (Cargo.toml, CMakeLists.txt, pyproject.toml...). */
+  async projectLanguages(): Promise<string[]> {
+    if (this.langs && Date.now() - this.langsAt < 120_000) return this.langs;
+    const found = await vscode.workspace.findFiles(
+      "{*,*/*}/{Cargo.toml,CMakeLists.txt,Makefile,pyproject.toml,requirements.txt,setup.py,package.json,tsconfig.json,go.mod,pom.xml,build.gradle,build.gradle.kts,*.csproj,*.c,*.cpp}",
+      "**/{node_modules,.git,target,build,dist,out}/**",
+      200,
+    );
+    const root = await vscode.workspace.findFiles("{Cargo.toml,CMakeLists.txt,Makefile,pyproject.toml,requirements.txt,setup.py,package.json,tsconfig.json,go.mod,pom.xml,build.gradle,*.csproj,*.c,*.cpp}", undefined, 50);
+    this.langs = projectLanguagesFrom([...root, ...found].map((u) => vscode.workspace.asRelativePath(u, false)));
+    this.langsAt = Date.now();
+    return this.langs;
+  }
+
+  private embedder: ((texts: string[], kind: "document" | "query") => Promise<Float32Array[] | undefined>) | undefined;
+  private vecs = new Map<string, Float32Array>();
+  /** Embeddings (from the RAG model) used to pick skills by meaning. */
+  setEmbedder(fn: (texts: string[], kind: "document" | "query") => Promise<Float32Array[] | undefined>) {
+    this.embedder = fn;
+  }
+
+  /** Similarity of each skill's name + description to the question; undefined without an embedding model. */
+  async similarity(question: string, timeoutMs = 2500): Promise<Map<string, number> | undefined> {
+    if (!this.embedder || !cfg().get<boolean>("semanticSelect", true)) return undefined;
+    const run = async () => {
+      const key = (s: Skill) => `${s.path}\n${s.description}`;
+      const todo = this.skills.filter((s) => !s.always && !this.vecs.has(key(s)));
+      for (let i = 0; i < todo.length; i += 32) {
+        const batch = todo.slice(i, i + 32);
+        const v = await this.embedder!(batch.map((s) => `${s.name.replace(/-/g, " ")}: ${s.description}`), "document");
+        if (!v) return undefined;
+        batch.forEach((s, j) => this.vecs.set(key(s), v[j]));
+      }
+      const q = await this.embedder!([question.slice(0, 2000)], "query");
+      if (!q) return undefined;
+      const out = new Map<string, number>();
+      for (const s of this.skills) {
+        const v = this.vecs.get(key(s));
+        if (!v) continue;
+        let d = 0;
+        for (let i = 0; i < v.length && i < q[0].length; i++) d += v[i] * q[0][i];
+        out.set(s.path, d);
+      }
+      return out;
+    };
+    try {
+      return await Promise.race([run(), new Promise<undefined>((r) => setTimeout(() => r(undefined), timeoutMs))]);
+    } catch {
+      return undefined;
+    }
   }
 
   enabled(): boolean {

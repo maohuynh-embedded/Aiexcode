@@ -2,7 +2,7 @@
   "name": "local-ai-router",
   "displayName": "%displayName%",
   "description": "%description%",
-  "version": "0.14.2",
+  "version": "0.14.3",
   "publisher": "maohuynh",
   "license": "MIT",
   "icon": "media/icon.png",
@@ -518,6 +518,17 @@
           "default": 8,
           "description": "%config.inlineSuggest.maxLines%"
         },
+        "localAiRouter.inlineSuggest.projectContext": {
+          "type": "boolean",
+          "default": true,
+          "description": "%config.inlineSuggest.projectContext%"
+        },
+        "localAiRouter.inlineSuggest.contextChars": {
+          "type": "number",
+          "default": 3000,
+          "minimum": 0,
+          "description": "%config.inlineSuggest.contextChars%"
+        },
         "localAiRouter.inlineSuggest.allowChatModels": {
           "type": "boolean",
           "default": true,
@@ -617,6 +628,12 @@
           "minimum": 4096,
           "description": "%config.agent.localContextTokens%"
         },
+        "localAiRouter.agent.toolMode": {
+          "type": "string",
+          "enum": ["auto", "native", "text"],
+          "default": "auto",
+          "description": "%config.agent.toolMode%"
+        },
         "localAiRouter.agent.commandTimeoutSec": {
           "type": "number",
           "default": 120,
@@ -706,6 +723,22 @@
           "default": 3000,
           "minimum": 10,
           "description": "%config.rag.maxFiles%"
+        },
+        "localAiRouter.skills.semanticSelect": {
+          "type": "boolean",
+          "default": true,
+          "description": "%config.skills.semanticSelect%"
+        },
+        "localAiRouter.local.maxContextTokens": {
+          "type": "number",
+          "default": 32768,
+          "minimum": 2048,
+          "description": "%config.local.maxContextTokens%"
+        },
+        "localAiRouter.local.splitLargeInput": {
+          "type": "boolean",
+          "default": true,
+          "description": "%config.local.splitLargeInput%"
         }
       }
     },

@@ -1,6 +1,7 @@
 ---
 name: embedded-c-firmware
 description: Write and review embedded C firmware for microcontrollers (STM32, ESP32, ARM Cortex-M, AVR): registers, interrupts, drivers, HAL, bare-metal; lập trình nhúng, vi điều khiển, firmware, embedded, driver, ngoại vi, peripheral, GPIO, UART, SPI, I2C, ADC, timer
+languages: [c, cpp]
 ---
 Rules for reliable firmware:
 - **Types**: `<stdint.h>` fixed-width types (`uint8_t`, `int32_t`); `bool` from `<stdbool.h>`; unsigned for bit masks; `U` suffix on constants (`1U << 3`).

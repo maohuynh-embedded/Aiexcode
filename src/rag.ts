@@ -255,6 +255,20 @@ export class SemanticIndex implements vscode.Disposable {
     return { hits: idx.map((i) => pool[i]), note };
   }
 
+  /** Normalized embeddings for other features (skill selection); undefined when no model is available. */
+  async embedTexts(texts: string[], kind: "document" | "query" = "document", signal?: AbortSignal): Promise<Float32Array[] | undefined> {
+    if (!this.enabled) return undefined;
+    const before = this.embedError;
+    const v = await this.embed(texts, kind, signal);
+    if (!v) {
+      const err = this.embedError;
+      this.embedError = before;
+      if (err) this.log.appendLine(`embeddings: ${err}`);
+      return undefined;
+    }
+    return v.map(normalize);
+  }
+
   async clear() {
     this.data = { version: 1, model: this.model, files: {} };
     this.loaded = [];

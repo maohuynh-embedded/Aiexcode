@@ -858,7 +858,7 @@ export class ChatView implements vscode.WebviewViewProvider, AnswerSink, AgentUI
     const files = [...(g?.files ?? []), ...mentioned.files];
     const label = [g?.label, ...mentioned.labels.filter((l) => l !== g?.label)].filter(Boolean).join(", ");
     this.user(shown, label || undefined, g?.target, imgs.length);
-    const picked = pickSkills(this.deps, question, g?.language);
+    const picked = await pickSkills(this.deps, question, g?.language, files.map((f) => (typeof f === "string" ? f : vscode.workspace.asRelativePath(f as vscode.Uri, false))));
     const history = this.history.slice(-MAX_HISTORY);
     const answer =
       permission === "ask"

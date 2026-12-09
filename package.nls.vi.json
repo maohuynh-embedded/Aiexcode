@@ -94,5 +94,11 @@
   "config.rag.enabled": "Tìm kiếm theo nghĩa (RAG): agent có thể tìm trong code, tài liệu và PDF theo nghĩa bằng tool semantic_search. Chỉ mục được tạo trên máy và lưu riêng cho từng workspace.",
   "config.rag.embeddingModel": "Model embedding trên server local (Ollama: chạy `ollama pull <tên>`). nomic-embed-text cho tiếng Anh, bge-m3 hoặc qwen3-embedding:0.6b cho tài liệu tiếng Việt hoặc trộn Anh–Việt. Đổi model sẽ tạo lại chỉ mục. Không có model thì chỉ tìm theo từ khóa.",
   "config.rag.include": "Glob các file cần lập chỉ mục (để trống: mã nguồn, md/txt/rst, file cấu hình và PDF). PDF cần pdftotext (poppler).",
-  "config.rag.maxFiles": "Số file tối đa được lập chỉ mục."
+  "config.rag.maxFiles": "Số file tối đa được lập chỉ mục.",
+  "config.agent.toolMode": "Cách agent gọi tool. auto: dùng tool calling gốc, đồng thời đọc cả lệnh gọi tool model in ra thành JSON; model không hỗ trợ tool thì mô tả tool trong prompt. native: chỉ tool calling gốc. text: luôn mô tả tool trong prompt (giống system message tools của Continue).",
+  "config.inlineSuggest.projectContext": "Gợi ý có ngữ cảnh project như Continue: định nghĩa các symbol gần con trỏ (từ language server), chữ ký các file được include/import và đoạn code tương tự trong các file mở gần đây.",
+  "config.inlineSuggest.contextChars": "Số ký tự ngữ cảnh project thêm vào trước code cho mỗi gợi ý (0 = không thêm).",
+  "config.skills.semanticSelect": "Chọn skill theo nghĩa bằng model embedding của RAG (cùng với từ khóa). Cần cài localAiRouter.rag.embeddingModel.",
+  "config.local.maxContextTokens": "Context lớn nhất yêu cầu từ model local (num_ctx của Ollama). Context tăng theo độ dài input, tối đa bằng giá trị này và giới hạn của model.",
+  "config.local.splitLargeInput": "Khi input lớn hơn context của model local, đọc từng phần, giữ lại phần câu hỏi cần rồi mới trả lời (thay vì model tự cắt mất)."
 }

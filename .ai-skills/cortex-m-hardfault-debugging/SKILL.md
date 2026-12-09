@@ -1,6 +1,7 @@
 ---
 name: cortex-m-hardfault-debugging
 description: Debug ARM Cortex-M HardFault, BusFault, UsageFault, crashes and resets with GDB, OpenOCD, J-Link; lỗi HardFault, treo, reset, debug vi điều khiển
+languages: [c, cpp]
 ---
 1. **Catch it**: HardFault handler that saves the stacked frame. Check bit 2 of LR (EXC_RETURN) to pick MSP or PSP; the frame holds R0–R3, R12, LR, **PC**, xPSR.
 2. **Read the fault registers** (SCB): CFSR (0xE000ED28) = MMFSR | BFSR | UFSR, HFSR (0xE000ED2C), MMFAR (0xE000ED34), BFAR (0xE000ED38).

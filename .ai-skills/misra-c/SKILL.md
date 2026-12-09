@@ -1,6 +1,7 @@
 ---
 name: misra-c
 description: Apply MISRA C:2012/2023 coding guidelines for safety-critical C, compliance, deviations, static analysis; quy tắc MISRA, lập trình an toàn, kiểm tra tĩnh
+languages: [c, cpp]
 ---
 MISRA C classifies guidelines as **Mandatory**, **Required** (deviation needs a documented, approved record) or **Advisory**. Rules are checked by tools (Helix QAC, Polyspace, PC-lint, Cppcheck MISRA addon); directives need review.
 

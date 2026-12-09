@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.14.3
+- Agent works with any local model: tool calls written as JSON text are read anywhere in the answer (plain, ```json, `<tool_call>`, arrays); models without tool support get the tools in the prompt (`agent.toolMode`).
+- Wrong or shortened paths are matched to the existing file with the same ending.
+- Inline suggestions with project context like Continue: definitions near the cursor from the language server, included/imported files' signatures, similar code from recent files; language-aware header and block end; cache while typing; block after a describing comment.
+- Skills: scope by `languages` / `globs` / `applyTo`, project language detection, selection by meaning with the embedding model; the language is no longer a keyword.
+- Local answers: Ollama context sized to the input (`local.maxContextTokens`); input larger than the context is read in parts (`local.splitLargeInput`).
+- `repo_map` / `file_outline` use language-server symbols when available.
+- 20 new skills: lang-c, lang-cpp, lang-rust, lang-python, lang-typescript, lang-go, lang-java-kotlin, lang-csharp, input-chunking, integration-testing, agent-tool-design, jira, jira-mcp, jira-report-bot, freertos, zephyr-rtos, jlink-debugging, test-reporting, coverage-check, cantata-unit-test; PDF-to-chunks reference for pdf-processing.
+
 ## 0.14.2
 - Semantic search (RAG): `semantic_search` agent tool over code, documents and PDFs; hybrid embeddings (Ollama `/api/embed` or OpenAI-compatible `/v1/embeddings`) + BM25 with rank fusion; incremental index per workspace; commands "Build semantic index" and "Search project by meaning"; settings `localAiRouter.rag.*`.
 - New skill rag-retrieval (with reference: Python RAG, BM25/RRF, chunking specs and datasheets, evaluation, model choice).

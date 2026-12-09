@@ -1,6 +1,7 @@
 ---
 name: vscode-extension-dev
 description: Develop this VS Code extension (Local AI Router): TypeScript, esbuild, webview, l10n, tests; phát triển extension vscode
+languages: [typescript, javascript]
 ---
 Project facts:
 - TypeScript, bundled by esbuild: `npm run build` (extension → dist/extension.js, webview src/webview/chat.ts → media/chat.js).

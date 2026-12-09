@@ -37,25 +37,28 @@ export async function compressContext(
   question: string,
   context: string,
   signal?: AbortSignal,
+  opts: { contextTokens?: number; onPart?: (i: number, n: number) => void; force?: boolean } = {},
 ): Promise<CompressResult> {
   const beforeTokens = estimateTokens(context);
-  const ctx = local.profile.contextLength ?? 8192;
+  const ctx = opts.contextTokens ?? local.profile.contextLength ?? 8192;
   const pieceChars = Math.max(2000, Math.floor(ctx * 0.45 * 3.5));
   const parts: string[] = [];
-  for (const piece of chunks(context, pieceChars)) {
+  const pieces = chunks(context, pieceChars);
+  for (const [i, piece] of pieces.entries()) {
+    opts.onPart?.(i + 1, pieces.length);
     const res = await local.provider.chat(
       local.profile.modelId,
       [
         { role: "system", content: SYSTEM },
         { role: "user", content: `QUESTION:\n${question}\n\nCONTEXT:\n${piece}` },
       ],
-      { signal, maxTokens: Math.floor(ctx * 0.4) },
+      { signal, maxTokens: Math.floor(ctx * 0.4), contextTokens: ctx },
     );
     parts.push(res.text.trim());
   }
   const compressed = parts.filter(Boolean).join("\n\n");
   const afterTokens = estimateTokens(compressed);
-  if (!compressed || afterTokens > beforeTokens * 0.8) {
+  if (!compressed || (!opts.force && afterTokens > beforeTokens * 0.8)) {
     return { context, beforeTokens, afterTokens: beforeTokens };
   }
   return { context: compressed, beforeTokens, afterTokens };

@@ -104,7 +104,7 @@ export class RouterModelProvider implements vscode.LanguageModelChatProvider {
     let lastUser = conv.length - 1;
     while (lastUser >= 0 && conv[lastUser].role !== "user") lastUser--;
     const question = lastUser >= 0 ? conv[lastUser].content : "";
-    const picked = pickSkills(this.deps, question);
+    const picked = await pickSkills(this.deps, question);
     const job: Job = {
       kind: "custom",
       system: systemPrompt(answerLang()),
@@ -215,7 +215,7 @@ export function registerRouterParticipant(context: vscode.ExtensionContext, deps
       return;
     }
     if (g?.target && !refs.text) stream.reference(g.target.wholeFile ? g.target.uri : new vscode.Location(g.target.uri, g.target.range));
-    const picked = pickSkills(deps, prompt, g?.language);
+    const picked = await pickSkills(deps, prompt, g?.language);
     const job: Job = {
       kind,
       system: systemPrompt(answerLang(), g?.language),

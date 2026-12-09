@@ -128,6 +128,7 @@ export function activate(context: vscode.ExtensionContext): void {
   };
   const rag = new SemanticIndex(context.storageUri ?? context.globalStorageUri, embedEndpoint, log);
   context.subscriptions.push(shell, mcp, rag);
+  skills.setEmbedder((texts, kind) => rag.embedTexts(texts, kind));
   const deps: AssistantDeps = { claude, usage, log, locals: localCandidates, ignorePatterns, skills, sink: () => chatView.reveal(), shell, mcp, rag };
   chatView.setDeps(deps);
 
@@ -142,6 +143,7 @@ export function activate(context: vscode.ExtensionContext): void {
   }
 
   const inlineProvider = new LocalInlineProvider(localCandidates, log);
+  context.subscriptions.push(inlineProvider);
   const updateInlineStatus = () => {
     const on = config().get<boolean>("inlineSuggest.enabled", true);
     const m = pickInlineModel(localCandidates(), config().get<string>("inlineSuggest.model") || undefined);

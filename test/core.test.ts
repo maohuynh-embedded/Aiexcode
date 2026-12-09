@@ -791,3 +791,115 @@ test("rag: tokenizer, BM25, RRF and hybrid search", () => {
   const out = formatHits([{ path: "b.c", start: 3, end: 9, text: "body", label: "page 2" }], 1000);
   assert.ok(out.startsWith("── b.c:3-9 (page 2)"));
 });
+
+import { extractTextToolCalls, bestPathMatch, textToolsPrompt, toTextToolHistory } from "../src/agentCore";
+import { contextHeader, identifiersToLookUp, definitionSnippet, importTargets, similarSnippets, trimToBlock, afterDescribingComment, CompletionCache, lineComment } from "../src/inlineCore";
+import { parseList, globToRegExp, skillInScope, contextLanguages, projectLanguagesFrom } from "../src/skillsCore";
+import { symbolOutline } from "../src/repoMapCore";
+
+test("text tool calls: JSON after a sentence, fenced, tagged, arrays, unknown names ignored", () => {
+  const names = new Set(["read_file", "edit_file"]);
+  const a = extractTextToolCalls('Đọc file README.md trong project.\n\n{"name": "read_file", "arguments": {"path": "p/README.md"}}', names);
+  assert.deepEqual(a.calls, [{ name: "read_file", args: { path: "p/README.md" } }]);
+  assert.equal(a.rest, "Đọc file README.md trong project.");
+  const b = extractTextToolCalls('```json\n{\n "name": "edit_file",\n "parameters": {"path": "a.rs", "old_text": "fn x() {", "new_text": "fn x() { 1 }"}\n}\n```', names);
+  assert.equal(b.calls[0].name, "edit_file");
+  assert.equal(b.calls[0].args.old_text, "fn x() {");
+  assert.equal(b.rest, "");
+  const c = extractTextToolCalls('<tool_call>{"name":"read_file","arguments":"{\\"path\\":\\"x\\"}"}</tool_call>', names);
+  assert.deepEqual(c.calls[0].args, { path: "x" });
+  const d = extractTextToolCalls('[{"type":"function","function":{"name":"read_file","arguments":{"path":"a"}}},{"name":"read_file","parameters":{"path":"b"}}]', names);
+  assert.equal(d.calls.length, 2);
+  assert.equal(extractTextToolCalls('{"name": "delete_everything", "parameters": {}}', names).calls.length, 0);
+  assert.equal(extractTextToolCalls('const x = {"name": "read_file"}; // code', names).calls.length, 1); // no args = {}
+  assert.equal(extractTextToolCalls("let y = { a: 1 }", names).calls.length, 0);
+});
+
+test("text tools prompt and history", () => {
+  const p = textToolsPrompt([{ name: "read_file", description: "Read", parameters: { type: "object", properties: { path: { type: "string" }, start_line: { type: "integer" } }, required: ["path"] } }]);
+  assert.ok(p.includes("read_file(path: string, start_line?: integer)"));
+  const h = toTextToolHistory([
+    { role: "assistant", content: "ok", toolCalls: [{ id: "1", name: "read_file", args: { path: "a" } }] },
+    { role: "tool", toolCallId: "1", name: "read_file", content: "text" },
+  ]);
+  assert.ok(h[0].content.includes('"name":"read_file"'));
+  assert.equal(h[1].role, "user");
+});
+
+test("path recovery picks the file with the longest matching ending", () => {
+  const files = ["rust_project/project_lvgl_watch/README.md", "rust_project/other/README.md", "README.md"];
+  assert.equal(bestPathMatch("project_lvgl_watch/README.md", files).match, "rust_project/project_lvgl_watch/README.md");
+  assert.equal(bestPathMatch("/home/u/ws/rust_project/project_lvgl_watch/README.md", files).match, "rust_project/project_lvgl_watch/README.md");
+  const amb = bestPathMatch("x/README.md", files);
+  assert.equal(amb.match, undefined);
+  assert.ok(amb.options.length >= 2);
+});
+
+test("autocomplete: project context header, identifiers, definitions, imports", () => {
+  assert.equal(lineComment("python").start, "# ");
+  assert.equal(lineComment("c").start, "// ");
+  const h = contextHeader("c", "src/main.c", [{ path: "inc/can.h", text: "int can_send(uint8_t *buf, uint8_t len);", kind: "import" }], 1000);
+  assert.equal(h, "// Path: inc/can.h\n// int can_send(uint8_t *buf, uint8_t len);\n// Path: src/main.c\n");
+  const ids = identifiersToLookUp([{ text: "  uint8_t n = can_send(buf, LEN); // call can_send", line: 4 }]);
+  assert.deepEqual(ids.map((x) => x.name), ["LEN", "buf", "can_send"]);
+  const src = ["/** Sends a frame. */", "int can_send(uint8_t *buf,", "             uint8_t len)", "{", "  return 0;", "}"];
+  assert.equal(definitionSnippet(src, 1), src.slice(0, 3).join("\n"));
+  const ty = ["typedef struct {", "  int a;", "  int b;", "} Foo;", "int x;"];
+  assert.equal(definitionSnippet(ty, 0), ty.slice(0, 4).join("\n"));
+  assert.deepEqual(importTargets("c", '#include <stdio.h>\n#include "can.h"\n'), ["can.h"]);
+  assert.deepEqual(importTargets("typescript", 'import { a } from "./util";\nimport x from "vscode";'), ["./util"]);
+  assert.deepEqual(importTargets("python", "from .models import User\nimport os"), [".models"]);
+  const sim = similarSnippets("for frame in frames: decode_frame(frame.id, frame.data)", [
+    { path: "a.py", text: "def decode_frame(id, data):\n    for frame in frames:\n        pass" },
+    { path: "b.py", text: "print('hello world')" },
+  ], 2, 20, 0.1);
+  assert.equal(sim[0].path, "a.py");
+});
+
+test("autocomplete: block trimming per language, comment-driven blocks, cache", () => {
+  assert.equal(trimToBlock("x + 1;\n}\n\nint other() {", "c", "  return "), "x + 1;");
+  assert.equal(trimToBlock("a, b)\n  next();", "typescript", "foo("), "a, b)\n  next();");
+  assert.equal(trimToBlock("\n    return a + b\n\ndef other():\n    pass", "python", "def add(a, b):"), "\n    return a + b\n");
+  assert.ok(afterDescribingComment("", "// read the CAN frame and check the CRC"));
+  assert.ok(!afterDescribingComment("", "#include <stdio.h>"));
+  const cache = new CompletionCache();
+  cache.set("f", "int x = ", "compute(a, b);");
+  assert.equal(cache.get("f", "int x = comp"), "ute(a, b);");
+  assert.equal(cache.get("f", "int x = foo"), undefined);
+});
+
+test("skills: scope by languages/globs and project markers", () => {
+  assert.deepEqual(parseList("[rust, c]"), ["rust", "c"]);
+  assert.deepEqual(parseList('"**/*.rs" "**/Cargo.toml"'), ["**/*.rs", "**/Cargo.toml"]);
+  assert.deepEqual(parseList("- rust - toml"), ["rust", "toml"]);
+  assert.ok(globToRegExp("**/*.rs").test("src/main.rs"));
+  assert.ok(globToRegExp("*.{c,h}").test("drv/can.h"));
+  assert.ok(!globToRegExp("src/**/*.ts").test("test/a.ts"));
+  const rs = parseSkill("/s/rs-testing/SKILL.md", "---\nname: rs-testing\ndescription: unit tests\nlanguages: [rust]\n---\nbody")!;
+  const lv = parseSkill("/s/lvgl/SKILL.md", "---\nname: lvgl-freertos-flow\ndescription: lvgl flow\nlanguages:\n  - c\n  - cpp\n---\nbody")!;
+  const gen = parseSkill("/s/g/SKILL.md", "---\nname: general\ndescription: lvgl tips\n---\nbody")!;
+  assert.deepEqual(lv.languages, ["c", "cpp"]);
+  assert.ok(skillInScope(rs, { languages: ["rust"], files: [] }));
+  assert.ok(!skillInScope(lv, { languages: ["rust"], files: [] }));
+  assert.ok(skillInScope(gen, { languages: ["rust"], files: [] }));
+  assert.deepEqual(contextLanguages("markdown", ["rust"]), ["rust"]);
+  assert.deepEqual(contextLanguages("cpp", ["rust"]), ["cpp"]);
+  assert.deepEqual(projectLanguagesFrom(["rust_project/Cargo.toml"]), ["rust"]);
+  // Rust file, question mentions lvgl: the C skill is filtered out, the general one is kept.
+  const sel = selectSkills([rs, lv, gen], "viết hàm lvgl cho clock", { languages: ["rust"] }).selected.map((s) => s.name);
+  assert.ok(!sel.includes("lvgl-freertos-flow"));
+  // The language is not a keyword any more: "rust" in a .rs file does not pull rs-* skills.
+  const sel2 = selectSkills([parseSkill("/s/r/SKILL.md", "---\nname: rust-code-review\ndescription: review\n---\nb")!], "viết hàm tổng hiệu", { language: "rust" }).selected;
+  assert.equal(sel2.length, 0);
+  // Meaning: a high similarity selects a skill with no keyword in common.
+  const sem = selectSkills([rs, gen], "kiểm thử hàm này", { languages: ["rust"], semantic: new Map([[rs.path, 0.75]]) }).selected.map((s) => s.name);
+  assert.deepEqual(sem, ["rs-testing"]);
+  // /name always works, even out of scope.
+  assert.ok(selectSkills([lv], "/lvgl-freertos-flow giúp tôi", { languages: ["rust"] }).selected.length === 1);
+});
+
+test("repo map: outline from language-server symbols", () => {
+  const lines = ["struct Clock {", "  h: u8,", "}", "impl Clock {", "  pub fn tick(&mut self) {", "  }", "}"];
+  const out = symbolOutline([{ name: "Clock", kind: 22, line: 0, children: [{ name: "h", kind: 7, line: 1 }] }, { name: "tick", kind: 5, line: 4 }], lines);
+  assert.deepEqual(out.map((l) => l.trim()), ["1: struct Clock", "2:   h: u8,", "5: pub fn tick(&mut self)"]);
+});

@@ -4,17 +4,17 @@ import * as vscode from "vscode";
 import { previewDiff, resolveWorkspacePath, writeFileWithDiff } from "./apply";
 import { answerLang, AnswerSink, AssistantDeps, checkBudget, prices } from "./assistant";
 import {
-  checkArgs, clip, describeCall, maskObservations, needsApproval, parseTodos, Permission, replaceOnce, Todo, toolsFor, trimHistory,
+  bestPathMatch, checkArgs, clip, describeCall, extractTextToolCalls, textToolsPrompt, toTextToolHistory, maskObservations, needsApproval, parseTodos, Permission, replaceOnce, Todo, toolsFor, trimHistory,
 } from "./agentCore";
 import { t } from "./i18n";
 import { formatHits } from "./ragCore";
 import { findSecrets, isIgnored, redactSecrets } from "./privacy";
-import { AgentMessage, ChatMessage, estimateTokens, isConnectionError, Provider } from "./providers/types";
+import { AgentMessage, ChatMessage, estimateTokens, isConnectionError, newCallId, Provider, stripThinking } from "./providers/types";
 import { LocalCandidate } from "./router";
 import { renderSkills, Skill } from "./skillsCore";
 import { fmtTokens } from "./usage";
 import { formatRun } from "./shellCore";
-import { outline, repoMap } from "./repoMapCore";
+import { outline, repoMap, SymbolLike, symbolOutline } from "./repoMapCore";
 
 export type Decision = "allow" | "always" | "deny";
 
@@ -53,12 +53,16 @@ function cfg() {
 /** Best local model for tool calling: tool-capable, biggest first. */
 export function pickAgentLocal(cands: LocalCandidate[]): LocalCandidate | undefined {
   const pinned = cfg().get<string>("agent.localModel", "");
-  const ok = cands.filter((c) => !c.profile.isEmbedding && c.profile.tools && c.provider.chatTools);
+  const any = cands.filter((c) => !c.profile.isEmbedding && c.provider.chatTools);
+  // A pinned model is used even without native tool calling: its tools are then described in the prompt.
   if (pinned) {
-    const p = ok.find((c) => c.profile.modelId === pinned || c.profile.key === pinned);
+    const p = any.find((c) => c.profile.modelId === pinned || c.profile.key === pinned);
     if (p) return p;
   }
-  return ok.sort((a, b) => (b.profile.paramsB ?? 0) - (a.profile.paramsB ?? 0))[0];
+  const bySize = (a: LocalCandidate, b: LocalCandidate) => (b.profile.paramsB ?? 0) - (a.profile.paramsB ?? 0);
+  const native = any.filter((c) => c.profile.tools).sort(bySize)[0];
+  if (native) return native;
+  return cfg().get<string>("agent.toolMode", "auto") === "native" ? undefined : any.sort(bySize)[0];
 }
 
 function systemPrompt(root: string, lang: string, plan: boolean, local: boolean): string {
@@ -88,6 +92,34 @@ function systemPrompt(root: string, lang: string, plan: boolean, local: boolean)
 }
 
 const dec = new TextDecoder();
+
+/** Outline from the language server's document symbols, or undefined when none answers in time. */
+async function lspOutline(uri: vscode.Uri, text: string, maxLines: number, timeoutMs: number): Promise<string[] | undefined> {
+  try {
+    const res = await Promise.race([
+      vscode.commands.executeCommand<(vscode.DocumentSymbol | vscode.SymbolInformation)[]>("vscode.executeDocumentSymbolProvider", uri),
+      new Promise<undefined>((r) => setTimeout(() => r(undefined), timeoutMs)),
+    ]);
+    if (!res?.length) return undefined;
+    const conv = (s: vscode.DocumentSymbol | vscode.SymbolInformation): SymbolLike =>
+      "location" in s
+        ? { name: s.name, kind: s.kind, line: s.location.range.start.line }
+        : { name: s.name, detail: s.detail, kind: s.kind, line: s.range.start.line, children: s.children?.map(conv) };
+    const out = symbolOutline(res.map(conv), text.split("\n"), maxLines);
+    return out.length ? out : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+async function exists(uri: vscode.Uri): Promise<boolean> {
+  try {
+    await vscode.workspace.fs.stat(uri);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 async function readText(uri: vscode.Uri): Promise<string> {
   const open = vscode.workspace.textDocuments.find((d) => d.uri.toString() === uri.toString());
@@ -151,6 +183,17 @@ export async function runAgent(deps: AssistantDeps, sink: AnswerSink, ui: AgentU
   const system = systemPrompt(root.uri.fsPath, answerLang(), plan, !online) + (skills ? `\n\n${skills}` : "");
   const mcpTools = deps.mcp ? await deps.mcp.tools(req.permission === "plan", (m) => sink.status(m)) : [];
   const tools = [...toolsFor(req.permission), ...mcpTools];
+  // "auto": native tool calls, and tool calls written as text are read too; "text": tools described in the prompt.
+  const toolMode = cfg().get<string>("agent.toolMode", "auto");
+  let textTools = !online && (toolMode === "text" || (toolMode === "auto" && local?.profile.tools === false));
+  const withTextTools = (msgs: AgentMessage[]): AgentMessage[] => {
+    const h = toTextToolHistory(msgs);
+    const i = h.findIndex((m) => m.role === "system");
+    const extra = textToolsPrompt(tools);
+    if (i >= 0) h[i] = { role: "system", content: `${(h[i] as { content: string }).content}\n\n${extra}` };
+    else h.unshift({ role: "system", content: extra });
+    return h;
+  };
   let user = req.context ? `${req.question}\n\n${req.context}` : req.question;
   if (online && findSecrets(user).length) user = redactSecrets(user);
   let messages: AgentMessage[] = [
@@ -172,12 +215,31 @@ export async function runAgent(deps: AssistantDeps, sink: AnswerSink, ui: AgentU
   const isPrivate = (uri: vscode.Uri) => isIgnored(relOf(uri), ignore);
 
   // 2. One tool call.
+  let pathNote = "";
   const runTool = async (name: string, args: Record<string, unknown>, callId: string): Promise<{ ok: boolean; out: string }> => {
+    pathNote = "";
+    const r = await runToolInner(name, args, callId);
+    return pathNote ? { ...r, out: pathNote + r.out } : r;
+  };
+  const runToolInner = async (name: string, args: Record<string, unknown>, callId: string): Promise<{ ok: boolean; out: string }> => {
     if (deps.mcp?.has(name)) return deps.mcp.call(name, args, signal);
     const bad = checkArgs(name, args);
     if (bad) return { ok: false, out: bad };
     const path = String(args.path ?? ".");
-    const uri = ["run_command", "search_text", "command_output", "stop_command", "repo_map", "read_skill", "semantic_search"].includes(name) ? root.uri : resolveWorkspacePath(path);
+    let uri = ["run_command", "search_text", "command_output", "stop_command", "repo_map", "read_skill", "semantic_search"].includes(name) ? root.uri : resolveWorkspacePath(path);
+    // A wrong or shortened path to an existing file: find the file it most likely means.
+    if (["read_file", "file_outline", "edit_file"].includes(name) && (!uri || !(await exists(uri)))) {
+      const base = path.replace(/\\/g, "/").split("/").filter(Boolean).pop() ?? "";
+      const found = base ? await vscode.workspace.findFiles(`**/${base}`, "**/{node_modules,.git}/**", 50) : [];
+      const pick = bestPathMatch(path, found.map(relOf));
+      if (pick.match) {
+        uri = resolveWorkspacePath(pick.match);
+        pathNote = `[${path} does not exist; using ${pick.match}]\n`;
+        args.path = pick.match;
+      } else if (pick.options.length) {
+        return { ok: false, out: `${path} does not exist. Did you mean one of:\n${pick.options.join("\n")}` };
+      }
+    }
     if (!uri) return { ok: false, out: t("{0} is outside the open workspace.", path) };
     if (online && name === "read_file" && isPrivate(uri)) {
       return { ok: false, out: t("{0} is listed in .aiignore and is never sent to Claude.", relOf(uri)) };
@@ -200,7 +262,18 @@ export async function runAgent(deps: AssistantDeps, sink: AnswerSink, ui: AgentU
             // unreadable
           }
         }
-        const map = repoMap(files, String(args.query ?? req.question).slice(0, 300), online ? 16000 : Math.max(3000, Math.min(8000, ctxTokens / 4)));
+        // Symbols from the language servers where they answer fast (more exact than regexes).
+        const q = String(args.query ?? req.question).slice(0, 300);
+        const qw = q.toLowerCase().split(/[^a-z0-9_]+/).filter((w) => w.length > 2);
+        const ranked = [...files].sort((a, b) => qw.filter((w) => b.path.toLowerCase().includes(w)).length - qw.filter((w) => a.path.toLowerCase().includes(w)).length || a.path.split("/").length - b.path.split("/").length);
+        const deadline = Date.now() + 3000;
+        for (let i = 0; i < Math.min(ranked.length, 60) && Date.now() < deadline; i += 10) {
+          await Promise.all(ranked.slice(i, i + 10).map(async (f) => {
+            const sig = await lspOutline(vscode.Uri.joinPath(root.uri, f.path), f.text, 25, 400);
+            if (sig?.length) (f as { sig?: string[] }).sig = sig;
+          }));
+        }
+        const map = repoMap(files, q, online ? 16000 : Math.max(3000, Math.min(8000, ctxTokens / 4)));
         return { ok: true, out: map || t("No source files found.") };
       }
       case "semantic_search": {
@@ -221,7 +294,7 @@ export async function runAgent(deps: AssistantDeps, sink: AnswerSink, ui: AgentU
       }
       case "file_outline": {
         const text = await readText(uri);
-        const o = outline(relOf(uri), text, 150);
+        const o = (await lspOutline(uri, text, 150, 1500)) ?? outline(relOf(uri), text, 150);
         return { ok: true, out: `${relOf(uri)}: ${text.split("\n").length} lines\n${o.join("\n") || "(no outline for this file type: use read_file with a line range)"}` };
       }
       case "list_dir": {
@@ -359,7 +432,7 @@ export async function runAgent(deps: AssistantDeps, sink: AnswerSink, ui: AgentU
       }
       if (step > 1) sink.status(t("Step {0}...", step));
       const call = () =>
-        provider.chatTools!(model, messages, tools, {
+        provider.chatTools!(model, textTools ? withTextTools(messages) : messages, textTools ? [] : tools, {
           signal,
           onToken: (s) => sink.append(s),
           onThinking: sink.thinking ? (s) => sink.thinking!(s) : undefined,
@@ -369,7 +442,15 @@ export async function runAgent(deps: AssistantDeps, sink: AnswerSink, ui: AgentU
         });
       let res: Awaited<ReturnType<typeof call>>;
       try {
-        res = await call();
+        try {
+          res = await call();
+        } catch (err) {
+          // Models without tool support ("does not support tools"): describe the tools in the prompt instead.
+          if (online || textTools || !/does not support tools|tools? (are|is) not supported|tool.?use is not supported/i.test(err instanceof Error ? err.message : String(err))) throw err;
+          deps.log.appendLine(`agent: ${model} has no native tool calling; using tools described in the prompt`);
+          textTools = true;
+          res = await call();
+        }
       } catch (err) {
         // A local server that dropped the connection (restart, memory) often works on a second try.
         if (online || signal.aborted || !isConnectionError(err)) throw err;
@@ -395,6 +476,16 @@ export async function runAgent(deps: AssistantDeps, sink: AnswerSink, ui: AgentU
       if (res.stop === "refusal") {
         sink.fail(t("Claude declined this request."));
         return finalText;
+      }
+      // Small local models sometimes write the tool call as JSON text instead of a real tool call.
+      if (!online && toolMode !== "native" && !res.toolCalls.length && res.text.includes("{")) {
+        const names = new Set(tools.map((x) => x.name));
+        const found = extractTextToolCalls(stripThinking(res.text), names);
+        if (found.calls.length) {
+          deps.log.appendLine(`agent: ${found.calls.length} tool call(s) found in the text of ${model}`);
+          res = { ...res, text: found.rest, toolCalls: found.calls.map((c) => ({ id: newCallId(), name: c.name, args: c.args })), stop: "tools" };
+          finalText = found.rest;
+        }
       }
       if (!res.toolCalls.length) break;
       if (res.stop === "max_tokens") {

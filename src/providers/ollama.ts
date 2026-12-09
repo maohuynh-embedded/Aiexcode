@@ -71,7 +71,10 @@ export class OllamaProvider implements Provider {
         stream: true,
         // Without this, thinking models spend the whole token limit reasoning and return no text.
         ...(opts.noThinking ? { think: false } : {}),
-        ...(opts.maxTokens ? { options: { num_predict: opts.maxTokens } } : {}),
+        // Ollama's default context is small (2-4K): without num_ctx, a long input is cut silently.
+        ...(opts.maxTokens || opts.contextTokens
+          ? { options: { ...(opts.maxTokens ? { num_predict: opts.maxTokens } : {}), ...(opts.contextTokens ? { num_ctx: opts.contextTokens } : {}) } }
+          : {}),
       },
       opts.signal,
     );
