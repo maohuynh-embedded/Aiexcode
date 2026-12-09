@@ -1,6 +1,7 @@
 ---
 name: python-tooling
 description: Write Python tools and scripts for automation, testing and data processing: CLI with argparse, logging, subprocess, serial, files, reusable utilities; viết tool python, script tự động, công cụ
+languages: [python]
 ---
 Template for a reliable tool:
 ```python

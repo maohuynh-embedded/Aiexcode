@@ -2,7 +2,7 @@
 
 ## 0.14.7
 - Agent no longer ends silently when a local model spends its whole output on thinking or replies with nothing (seen with gemma4:12b after read_file): it is asked, without thinking, to do the next step with a tool call (up to 2 times); otherwise a clear message is shown.
-- C-only skills (cantata-unit-test, freertos, zephyr-rtos, rtos-firmware, jlink-debugging, autosar) are scoped to C/C++ files, so they are no longer picked for TypeScript work.
+- C-only skills (cantata-unit-test, freertos, zephyr-rtos, rtos-firmware, jlink-debugging, autosar) are scoped to C/C++ files and python-tooling to Python, so they are no longer picked for TypeScript work.
 
 ## 0.14.6
 - Agent: when Ollama rejects a broken tool call ("invalid arguments in call to tool ... repair failed", HTTP 500, seen with gemma4), the step is asked again with the tools in the prompt and the call is read from the text, instead of stopping the run.
