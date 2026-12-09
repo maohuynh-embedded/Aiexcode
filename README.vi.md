@@ -206,7 +206,7 @@ Lệnh **AI Router: Tạo / mở file .aiignore** tạo file mẫu ở gốc wor
 ## Build và test
 ```
 npm install
-npm test          # 62 test với server giả lập Ollama, LM Studio, Claude
+npm test          # 67 test với server giả lập Ollama, LM Studio, Claude
 npm run package   # tạo file .vsix
 ```
 

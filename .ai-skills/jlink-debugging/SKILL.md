@@ -1,6 +1,7 @@
 ---
 name: jlink-debugging
 description: SEGGER J-Link debugging and flashing for ARM Cortex-M/R/A and RISC-V: JLinkExe commands, J-Link GDB Server, VS Code Cortex-Debug, RTT logging, SWO, breakpoints, reading registers and memory, recovering a locked chip, Ozone, SystemView; debug bằng J-Link, nạp firmware
+languages: [c, cpp]
 ---
 **Connect**: target power on, SWD (SWDIO, SWCLK, GND, VTref) wired; `JLinkExe -device STM32F429ZI -if SWD -speed 4000 -autoconnect 1`. If it fails: lower speed (`-speed 1000`), check VTref voltage, try "connect under reset" (`-JLinkScriptFile` or Cortex-Debug `"resetToEntryPoint"`), make sure the firmware does not disable SWD pins or enter deep sleep immediately.
 

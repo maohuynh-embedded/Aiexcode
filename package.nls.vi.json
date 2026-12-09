@@ -100,5 +100,6 @@
   "config.inlineSuggest.contextChars": "Số ký tự ngữ cảnh project thêm vào trước code cho mỗi gợi ý (0 = không thêm).",
   "config.skills.semanticSelect": "Chọn skill theo nghĩa bằng model embedding của RAG (cùng với từ khóa). Cần cài localAiRouter.rag.embeddingModel.",
   "config.local.maxContextTokens": "Context lớn nhất yêu cầu từ model local (num_ctx của Ollama). Context tăng theo độ dài input, tối đa bằng giá trị này và giới hạn của model.",
-  "config.local.splitLargeInput": "Khi input lớn hơn context của model local, đọc từng phần, giữ lại phần câu hỏi cần rồi mới trả lời (thay vì model tự cắt mất)."
+  "config.local.splitLargeInput": "Khi input lớn hơn context của model local, đọc từng phần, giữ lại phần câu hỏi cần rồi mới trả lời (thay vì model tự cắt mất).",
+  "config.skills.builtin": "Dùng các skill có sẵn trong extension (C/C++, nhúng, ô tô, công cụ test, Git/GitLab, V-model, Scrum...). Skill cùng tên trong project hoặc thư mục người dùng sẽ thay cho skill có sẵn."
 }

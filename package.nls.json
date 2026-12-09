@@ -100,5 +100,6 @@
   "config.inlineSuggest.contextChars": "Characters of project context added in front of the code for each suggestion (0 = none).",
   "config.skills.semanticSelect": "Pick skills by meaning with the RAG embedding model (in addition to keywords). Needs localAiRouter.rag.embeddingModel installed.",
   "config.local.maxContextTokens": "Largest context window asked from a local model (Ollama num_ctx). The window grows with the input up to this value and the model's limit.",
-  "config.local.splitLargeInput": "When the input is larger than the local model's context, read it in parts, keep what the question needs, then answer (instead of the model silently cutting it)."
+  "config.local.splitLargeInput": "When the input is larger than the local model's context, read it in parts, keep what the question needs, then answer (instead of the model silently cutting it).",
+  "config.skills.builtin": "Use the skills that ship with the extension (C/C++, embedded, automotive, testing tools, Git/GitLab, V-model, Scrum...). A project or user skill with the same name replaces the built-in one."
 }

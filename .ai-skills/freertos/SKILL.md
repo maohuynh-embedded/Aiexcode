@@ -1,6 +1,7 @@
 ---
 name: freertos
 description: FreeRTOS firmware: tasks, priorities, stack sizes, queues, semaphores, mutexes, event groups, software timers, ISR-safe API (FromISR), FreeRTOSConfig.h, heap, debugging stack overflow, deadlock, priority inversion; lập trình FreeRTOS, task, queue
+languages: [c, cpp]
 ---
 **Design**: one task per independent activity (comms, control loop, UI); event-driven (block on a queue/notification), never busy-wait; priority by deadline (control > comms > UI > logging); ISR does the minimum and hands work to a task.
 

@@ -1,6 +1,7 @@
 ---
 name: zephyr-rtos
 description: Zephyr RTOS: west, CMake, Kconfig (prj.conf), devicetree and overlays, drivers API, threads, work queues, logging, shell, ztest and twister, debugging builds; lập trình Zephyr, devicetree, Kconfig
+languages: [c, cpp]
 ---
 **Workspace**: `west init -m <manifest>`, `west update`, `west build -b <board> app -p auto`, `west flash`, `west debug` (gdb via J-Link/OpenOCD/pyOCD), `west build -t menuconfig` / `-t guiconfig`.
 

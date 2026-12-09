@@ -575,6 +575,11 @@
           "default": true,
           "description": "%config.skills.includeToolFolders%"
         },
+        "localAiRouter.skills.builtin": {
+          "type": "boolean",
+          "default": true,
+          "description": "%config.skills.builtin%"
+        },
         "localAiRouter.skills.projectRules": {
           "type": "boolean",
           "default": true,

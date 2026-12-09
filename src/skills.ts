@@ -3,7 +3,13 @@ import * as vscode from "vscode";
 import { t } from "./i18n";
 import { parseSkill, projectLanguagesFrom, Skill } from "./skillsCore";
 
-const MAX_FILES = 300;
+const MAX_FILES = 600;
+
+/** Skills shipped inside the extension (its .ai-skills folder); set on activation. */
+let builtinFolder: vscode.Uri | undefined;
+export function setBuiltinSkillsFolder(uri: vscode.Uri): void {
+  builtinFolder = uri;
+}
 const MAX_BYTES = 256 * 1024;
 const EXT = /\.(md|markdown|txt|json)$/i;
 
@@ -36,6 +42,8 @@ function sources(): { uri: vscode.Uri; dir: boolean }[] {
     out.push({ uri: vscode.Uri.file(os.homedir() + "/.codex/skills"), dir: true });
     out.push({ uri: vscode.Uri.file(os.homedir() + "/.agents/skills"), dir: true });
   }
+  // Last: the skills that ship with the extension. A project or user skill with the same name wins.
+  if (builtinFolder && cfg().get<boolean>("builtin", true)) out.push({ uri: builtinFolder, dir: true });
   return out;
 }
 
@@ -193,6 +201,7 @@ export class SkillLibrary implements vscode.Disposable {
           }
         }
         // Same name twice: the first (the project's own) wins; later ones get a suffix.
+        if (builtinFolder && uri.fsPath.startsWith(builtinFolder.fsPath) && skills.some((x) => x.name === skill.name)) continue;
         let name = skill.name;
         for (let i = 2; skills.some((x) => x.name === name); i++) name = `${skill.name}-${i}`;
         skills.push({ ...skill, name });

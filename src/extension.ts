@@ -13,7 +13,7 @@ import { Provider } from "./providers/types";
 import { buildProviders, discover, EndpointConfig, ProviderEntry } from "./registry";
 import { LocalCandidate } from "./router";
 import { Node, ProvidersView } from "./providersView";
-import { SkillLibrary } from "./skills";
+import { setBuiltinSkillsFolder, SkillLibrary } from "./skills";
 import { CheckpointStore } from "./checkpoints";
 import { registerRouterParticipant, RouterModelProvider, VENDOR } from "./vscodeChat";
 import { fmtTokens, UsageTracker } from "./usage";
@@ -108,6 +108,7 @@ export function activate(context: vscode.ExtensionContext): void {
   watcher.onDidDelete(() => ignoreCache.clear());
   context.subscriptions.push(watcher);
 
+  setBuiltinSkillsFolder(vscode.Uri.joinPath(context.extensionUri, ".ai-skills"));
   const skills = new SkillLibrary(log);
   context.subscriptions.push(
     skills,

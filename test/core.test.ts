@@ -437,7 +437,7 @@ test("apply: knows shell blocks, trees and the file a block is for", () => {
   assert.equal(b[4].path, undefined);
 });
 
-import { checkArgs, clip, extractSearchReplace, isRiskyCommand, needsApproval, replaceOnce, trimHistory, TOOLS } from "../src/agentCore";
+import { agentHistoryTurn, checkArgs, checkOverwrite, clip, extractSearchReplace, nudgeFor, isRiskyCommand, needsApproval, replaceOnce, trimHistory, TOOLS } from "../src/agentCore";
 
 let toolBody: any;
 serve(31440, async (req, res) => {
@@ -979,4 +979,80 @@ test("extractSearchReplace: Aider-style blocks", () => {
   ]);
   assert.equal(r.rest, "I'll fix the bug.\n\n\nDone.");
   assert.equal(extractSearchReplace("<<<<<<< SEARCH\nx\n=======\n").calls.length, 0);
+});
+
+test("replaceOnce: edge cases", () => {
+  // tabs in file, spaces from the model
+  const tabs = "function f() {\n\tif (a) {\n\t\treturn 1;\n\t}\n}\n";
+  let r = replaceOnce(tabs, "  if (a) {\n    return 1;\n  }", "  if (a) {\n    return 2;\n  }");
+  assert.equal(r.text, "function f() {\n\tif (a) {\n\t\treturn 2;\n\t}\n}\n");
+  // 4-space file, model used 2 spaces
+  r = replaceOnce("def f():\n    if a:\n        return 1\n", "if a:\n  return 1", "if a:\n  x = 1\n  return x");
+  assert.equal(r.text, "def f():\n    if a:\n        x = 1\n        return x\n");
+  // file without final newline; old_text is the whole file
+  assert.equal(replaceOnce("a\nb", "a\nb\n", "c").text, "c");
+  // empty new_text deletes the lines
+  assert.equal(replaceOnce("x\n  y\nz\n", "y", "").text, "x\n  \nz\n");
+  assert.equal(replaceOnce("x\n  y  \nz\n", "y\n", "").text, "x\nz\n");
+  // partial line with different spacing is not guessed
+  assert.ok(replaceOnce("int  a = 1; int b;", "int a = 1;", "int a = 2;").error);
+  // old_text of blank lines only
+  assert.match(replaceOnce("a\n\nb", "\n\n\n", "x").error!, /whitespace/);
+  // unicode
+  assert.equal(replaceOnce("// tính trung bình\nx  ", "// tính trung bình\nx", "y").text, "y  ");
+});
+
+test("extractSearchReplace: edge cases", () => {
+  // two blocks for the same file, path given once
+  const two = "src/a.c\n<<<<<<< SEARCH\na\n=======\nA\n>>>>>>> REPLACE\n<<<<<<< SEARCH\nb\n=======\nB\n>>>>>>> REPLACE";
+  assert.deepEqual(extractSearchReplace(two).calls.map((c) => c.args.old_text), ["a", "b"]);
+  // no path at all: nothing is guessed
+  assert.equal(extractSearchReplace("<<<<<<< SEARCH\na\n=======\nb\n>>>>>>> REPLACE").calls.length, 0);
+  // prose sentence with a path is not taken as the path line
+  assert.equal(extractSearchReplace("I will change src/x.c now:\n<<<<<<< SEARCH\na\n=======\nb\n>>>>>>> REPLACE").calls.length, 0);
+  // path in backticks / with colon
+  assert.equal(extractSearchReplace("`src/x.c`:\n<<<<<<< SEARCH\na\n=======\nb\n>>>>>>> REPLACE").calls[0].args.path, "src/x.c");
+  // CRLF answer
+  assert.equal(extractSearchReplace("src/x.c\r\n<<<<<<< SEARCH\r\na\r\n=======\r\nb\r\n>>>>>>> REPLACE\r\n").calls[0].args.new_text, "b");
+});
+
+test("nudgeFor: when a local model ends a step without a tool call", () => {
+  const s = { changed: 0, nudges: 0, stepsLeft: 5, canWrite: true };
+  assert.match(nudgeFor({ text: "", stop: "end" }, s)!, /without doing the task/);
+  assert.match(nudgeFor({ text: "partial", stop: "max_tokens" }, s)!, /one tool call/);
+  assert.match(nudgeFor({ text: "", stop: "end" }, { ...s, changed: 2 })!, /summary/);
+  const code = "Here is the test:\n```ts\n" + "line\n".repeat(10) + "```";
+  assert.match(nudgeFor({ text: code, stop: "end" }, s)!, /write_file/);
+  assert.equal(nudgeFor({ text: code, stop: "end" }, { ...s, changed: 1 }), undefined);
+  assert.equal(nudgeFor({ text: code, stop: "end" }, { ...s, canWrite: false }), undefined);
+  assert.equal(nudgeFor({ text: "Done. Tests pass.", stop: "end" }, s), undefined);
+  assert.equal(nudgeFor({ text: "", stop: "end" }, { ...s, nudges: 2 }), undefined);
+  assert.equal(nudgeFor({ text: "", stop: "end" }, { ...s, stepsLeft: 0 }), undefined);
+});
+
+test("agentHistoryTurn keeps what the agent did for follow-ups", () => {
+  assert.equal(agentHistoryTurn("Done.", []), "Done.");
+  assert.equal(agentHistoryTurn("", []), "");
+  const h = agentHistoryTurn("", ["✓ Read src/shellCore.ts", "✗ Edit src/x.ts"], [
+    { content: "Write tests", status: "in_progress" },
+    { content: "Read file", status: "done" },
+  ]);
+  assert.match(h, /ended before a summary/);
+  assert.match(h, /Read src\/shellCore.ts/);
+  assert.match(h, /Write tests \(in progress\)/);
+  assert.doesNotMatch(h, /Read file$/m);
+  const many = agentHistoryTurn("ok", Array.from({ length: 40 }, (_, i) => `✓ step ${i}`));
+  assert.match(many, /10 earlier steps/);
+  assert.match(many, /step 39/);
+});
+
+test("checkOverwrite blocks write_file that would damage a file", () => {
+  const big = Array.from({ length: 60 }, (_, i) => `int f${i}(void) { return ${i}; }`).join("\n");
+  assert.equal(checkOverwrite(undefined, "new file"), undefined);
+  assert.equal(checkOverwrite("short", "x"), undefined);
+  assert.match(checkOverwrite(big, "int f0(void) { return 1; }\n// ... existing code ...\n")!, /placeholder/);
+  assert.match(checkOverwrite(big, "# rest of the file unchanged\n" + big)!, /placeholder/);
+  assert.match(checkOverwrite(big, "int a;\n")!, /shrink 60 lines to 1/);
+  assert.match(checkOverwrite(undefined, "<think>hmm</think>code")!, /think/);
+  assert.equal(checkOverwrite(big, big.replace("return 3", "return 4")), undefined);
 });

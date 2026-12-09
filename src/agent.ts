@@ -4,7 +4,7 @@ import * as vscode from "vscode";
 import { previewDiff, resolveWorkspacePath, writeFileWithDiff } from "./apply";
 import { answerLang, AnswerSink, AssistantDeps, checkBudget, prices } from "./assistant";
 import {
-  bestPathMatch, checkArgs, clip, describeCall, agentSystemPrompt, extractTextToolCalls, extractSearchReplace, textToolsPrompt, toTextToolHistory, maskObservations, needsApproval, parseTodos, Permission, replaceOnce, Todo, toolsFor, trimHistory,
+  bestPathMatch, checkArgs, clip, describeCall, agentSystemPrompt, extractTextToolCalls, extractSearchReplace, nudgeFor, checkOverwrite, textToolsPrompt, toTextToolHistory, maskObservations, needsApproval, parseTodos, Permission, replaceOnce, Todo, toolsFor, trimHistory,
 } from "./agentCore";
 import { t } from "./i18n";
 import { formatHits } from "./ragCore";
@@ -44,6 +44,8 @@ export interface AgentRequest {
   always: Set<string>;
   /** A mentioned file is private (.aiignore): only a local model may see it. */
   privateFiles?: boolean;
+  /** Filled with one line per tool call ("✓ Read src/a.ts"), so the chat history keeps what was done. */
+  workLog?: string[];
 }
 
 function cfg() {
@@ -336,6 +338,14 @@ export async function runAgent(deps: AssistantDeps, sink: AnswerSink, ui: AgentU
         changed++;
         return { ok: true, out: `Created ${relOf(uri)}/` };
       case "write_file": {
+        let existing: string | undefined;
+        try {
+          existing = await readText(uri);
+        } catch {
+          existing = undefined;
+        }
+        const bad = checkOverwrite(existing, String(args.content));
+        if (bad) return { ok: false, out: bad };
         await ui.remember(uri);
         const ok = await writeFileWithDiff(uri, String(args.content), false);
         if (ok) changed++;
@@ -396,6 +406,8 @@ export async function runAgent(deps: AssistantDeps, sink: AnswerSink, ui: AgentU
 
   // 3. The loop.
   try {
+    let nudges = 0;
+    let noThinkNext = false;
     for (let step = 1; step <= maxSteps; step++) {
       if (signal.aborted) break;
       // Room for the answer (8k) and the tool list; ~3 chars per token for code.
@@ -414,7 +426,7 @@ export async function runAgent(deps: AssistantDeps, sink: AnswerSink, ui: AgentU
           signal,
           onToken: (s) => sink.append(s),
           onThinking: sink.thinking ? (s) => sink.thinking!(s) : undefined,
-          think: online || cfg().get<boolean>("agent.showThinking", true) ? (online ? true : local?.profile.thinking) : false,
+          think: noThinkNext ? false : online || cfg().get<boolean>("agent.showThinking", true) ? (online ? true : local?.profile.thinking) : false,
           maxTokens: online ? 32000 : 8192,
           contextTokens: ctxTokens,
         });
@@ -428,7 +440,7 @@ export async function runAgent(deps: AssistantDeps, sink: AnswerSink, ui: AgentU
           // Broken tool-call JSON that the server could not repair (Ollama HTTP 500 "invalid arguments in call to tool"):
           // ask again with the tools in the prompt, so the call is read from the text instead.
           const badArgs = /invalid (arguments|character|json)[^\n]*tool|repair failed|error parsing tool call|failed to parse tool/i.test(msg);
-          if (online || textTools || !(badArgs || /does not support tools|tools? (are|is) not supported|tool.?use is not supported/i.test(msg))) throw err;
+          if (online || textTools || (badArgs && toolMode === "native") || !(badArgs || /does not support tools|tools? (are|is) not supported|tool.?use is not supported/i.test(msg))) throw err;
           deps.log.appendLine(badArgs ? `agent: ${model} wrote a broken tool call (${msg.slice(0, 160)}); using tools described in the prompt` : `agent: ${model} has no native tool calling; using tools described in the prompt`);
           textTools = true;
           res = await call();
@@ -448,6 +460,7 @@ export async function runAgent(deps: AssistantDeps, sink: AnswerSink, ui: AgentU
           );
         }
       }
+      noThinkNext = false;
       totalIn += res.inputTokens ?? 0;
       sink.contextUsage?.((res.inputTokens ?? 0) + (res.outputTokens ?? 0), ctxTokens, model);
       totalOut += res.outputTokens ?? 0;
@@ -470,7 +483,23 @@ export async function runAgent(deps: AssistantDeps, sink: AnswerSink, ui: AgentU
           finalText = found.rest;
         }
       }
-      if (!res.toolCalls.length) break;
+      if (!res.toolCalls.length) {
+        // A local model that spent its output on thinking, answered with nothing, or printed the code instead of
+        // writing it: ask once or twice (without thinking) for the next step instead of ending.
+        const empty = !stripThinking(res.text).trim();
+        const nudge = online ? undefined : nudgeFor({ text: stripThinking(res.text), stop: res.stop }, { changed, nudges, stepsLeft: maxSteps - step, canWrite: !plan });
+        if (nudge) {
+          nudges++;
+          noThinkNext = true;
+          deps.log.appendLine(`agent: ${model} ended a step without a tool call (${res.stop}, ${res.outputTokens ?? "?"} output tokens); asking for the next step`);
+          sink.status(t("The model stopped without acting. Asking it to continue..."));
+          if (!empty) messages.push({ role: "assistant", content: res.text });
+          messages.push({ role: "user", content: nudge });
+          continue;
+        }
+        if (empty && !finalText.trim()) sink.status(t("The model ended without an answer (output limit or empty reply). Try again, or turn off agent.showThinking for this model."));
+        break;
+      }
       if (res.stop === "max_tokens") {
         sink.fail(t("The model stopped in the middle of a tool call (output limit). Try a smaller step."));
         return finalText;
@@ -496,6 +525,7 @@ export async function runAgent(deps: AssistantDeps, sink: AnswerSink, ui: AgentU
         if (online && findSecrets(out).length) out = redactSecrets(out);
         if (call.name !== "todo_write") ui.toolEnd(call.id, result.ok, clip(result.out, 4000));
         messages.push({ role: "tool", toolCallId: call.id, name: call.name, content: out, isError: !result.ok });
+        if (call.name !== "todo_write") req.workLog?.push(`${result.ok ? "✓" : "✗"} ${summary}`);
       }
       // Time and step budget, so the model can plan (appended at the end: the prompt cache stays valid).
       const last = messages[messages.length - 1];

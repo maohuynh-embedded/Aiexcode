@@ -16,6 +16,7 @@ import { applyWithDiff, ApplyTarget, resolveWorkspacePath, runInTerminal, writeF
 import { sameLanguage } from "./textUtil";
 import { AgentUI, Decision, runAgent } from "./agent";
 import type { Permission, Todo } from "./agentCore";
+import { agentHistoryTurn } from "./agentCore";
 import { CheckpointStore, FileChange } from "./checkpoints";
 
 type FromWebview =
@@ -94,6 +95,7 @@ export class ChatView implements vscode.WebviewViewProvider, AnswerSink, AgentUI
   private queue: unknown[] = [];
   private waiters: (() => void)[] = [];
   private history: ChatMessage[] = [];
+  private lastTodos: Todo[] = [];
   private current?: { ctrl: AbortController; text: string };
   private busy = false;
   private deps?: AssistantDeps;
@@ -213,6 +215,7 @@ export class ChatView implements vscode.WebviewViewProvider, AnswerSink, AgentUI
     await this.checkpoints.remember(uri);
   }
   todo(items: Todo[]): void {
+    this.lastTodos = items;
     const last = [...this.session.items].reverse().find((x) => x.kind === "todo" || x.kind === "user");
     if (last?.kind === "todo") last.items = items;
     else this.session.items.push({ kind: "todo", items });
@@ -885,6 +888,8 @@ export class ChatView implements vscode.WebviewViewProvider, AnswerSink, AgentUI
     this.user(shown, label || undefined, g?.target, imgs.length);
     const picked = await pickSkills(this.deps, question, g?.language, files.map((f) => (typeof f === "string" ? f : vscode.workspace.asRelativePath(f as vscode.Uri, false))));
     const history = this.history.slice(-MAX_HISTORY);
+    const workLog: string[] = [];
+    this.lastTodos = [];
     const answer =
       permission === "ask"
         ? await runJob(
@@ -902,6 +907,7 @@ export class ChatView implements vscode.WebviewViewProvider, AnswerSink, AgentUI
             { mode, files, multiFile: mentioned.files.length > 1 },
           )
         : await runAgent(this.deps, this, this, {
+            workLog,
             question: picked.question,
             context,
             history,
@@ -915,7 +921,8 @@ export class ChatView implements vscode.WebviewViewProvider, AnswerSink, AgentUI
     if (permission === "plan" && answer) this.post({ type: "planReady" });
     if (this.checkpoints.hasChanges(this.turn)) await this.showChanges(this.turn);
     const userTurn = (context ? `${question}\n\n${context}` : question).slice(0, MAX_HISTORY_CHARS);
-    if (answer) this.history.push({ role: "user", content: userTurn }, { role: "assistant", content: answer.slice(0, MAX_HISTORY_CHARS) });
+    const turn = agentHistoryTurn((answer ?? "").slice(0, Math.max(1000, MAX_HISTORY_CHARS - 3000)), workLog, this.lastTodos);
+    if (turn) this.history.push({ role: "user", content: userTurn }, { role: "assistant", content: turn.slice(0, MAX_HISTORY_CHARS) });
   }
 
   /** Shows the chat panel and waits until it can receive messages. */
