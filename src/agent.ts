@@ -396,6 +396,8 @@ export async function runAgent(deps: AssistantDeps, sink: AnswerSink, ui: AgentU
 
   // 3. The loop.
   try {
+    let nudges = 0;
+    let noThinkNext = false;
     for (let step = 1; step <= maxSteps; step++) {
       if (signal.aborted) break;
       // Room for the answer (8k) and the tool list; ~3 chars per token for code.
@@ -414,7 +416,7 @@ export async function runAgent(deps: AssistantDeps, sink: AnswerSink, ui: AgentU
           signal,
           onToken: (s) => sink.append(s),
           onThinking: sink.thinking ? (s) => sink.thinking!(s) : undefined,
-          think: online || cfg().get<boolean>("agent.showThinking", true) ? (online ? true : local?.profile.thinking) : false,
+          think: noThinkNext ? false : online || cfg().get<boolean>("agent.showThinking", true) ? (online ? true : local?.profile.thinking) : false,
           maxTokens: online ? 32000 : 8192,
           contextTokens: ctxTokens,
         });
@@ -448,6 +450,7 @@ export async function runAgent(deps: AssistantDeps, sink: AnswerSink, ui: AgentU
           );
         }
       }
+      noThinkNext = false;
       totalIn += res.inputTokens ?? 0;
       sink.contextUsage?.((res.inputTokens ?? 0) + (res.outputTokens ?? 0), ctxTokens, model);
       totalOut += res.outputTokens ?? 0;
@@ -470,7 +473,22 @@ export async function runAgent(deps: AssistantDeps, sink: AnswerSink, ui: AgentU
           finalText = found.rest;
         }
       }
-      if (!res.toolCalls.length) break;
+      if (!res.toolCalls.length) {
+        // A local model that used its whole output on thinking, or answered with nothing, before doing the task:
+        // ask it (without thinking) to do the next step instead of ending silently.
+        const empty = !stripThinking(res.text).trim();
+        if (!online && (empty || res.stop === "max_tokens") && nudges < 2 && step < maxSteps) {
+          nudges++;
+          noThinkNext = true;
+          deps.log.appendLine(`agent: ${model} ended without a tool call (${res.stop}, ${res.outputTokens ?? "?"} output tokens); asking for the next step`);
+          sink.status(t("The model stopped without acting. Asking it to continue..."));
+          if (!empty) messages.push({ role: "assistant", content: res.text });
+          messages.push({ role: "user", content: "You stopped without doing the task. Do the next step now with one tool call (for example write_file to create the file). Keep the content short; do not explain first." });
+          continue;
+        }
+        if (empty && !finalText.trim()) sink.status(t("The model ended without an answer (output limit or empty reply). Try again, or turn off agent.showThinking for this model."));
+        break;
+      }
       if (res.stop === "max_tokens") {
         sink.fail(t("The model stopped in the middle of a tool call (output limit). Try a smaller step."));
         return finalText;

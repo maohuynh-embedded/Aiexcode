@@ -1,6 +1,7 @@
 ---
 name: autosar
 description: AUTOSAR Classic and Adaptive: software components, ports, runnables, RTE, BSW, COM, DCM, DEM, ARXML configuration; kiến trúc phần mềm ô tô autosar
+languages: [c, cpp]
 ---
 **Classic Platform layers**: Application (SWCs) → **RTE** (generated glue) → BSW: Services (OS, COM, DCM/DEM diagnostics, NvM, WdgM), ECU abstraction, MCAL (drivers), + Complex Device Drivers.
 

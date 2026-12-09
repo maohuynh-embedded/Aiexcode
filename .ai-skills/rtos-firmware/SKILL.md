@@ -1,6 +1,7 @@
 ---
 name: rtos-firmware
 description: Design and debug RTOS firmware (FreeRTOS, Zephyr, ThreadX): tasks, priorities, queues, mutex, semaphores, ISR, deadlock, stack overflow; hệ điều hành thời gian thực, đa nhiệm, task
+languages: [c, cpp]
 ---
 Design:
 - One task per independent activity; communicate with **queues / message buffers**, not shared globals.

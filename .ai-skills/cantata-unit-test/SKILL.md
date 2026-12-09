@@ -1,6 +1,7 @@
 ---
 name: cantata-unit-test
 description: Cantata (QA Systems) unit and integration testing for C/C++: test scripts, stubs, isolates and wrappers for call control, expected call sequences, checks, coverage (statement, decision, MC/DC) and reports, Cantata Makefiles/IDE, ISO 26262 tool qualification; viết test Cantata, unit test C với Cantata
+languages: [c, cpp]
 ---
 Cantata generates a C/C++ test script per source file under test and builds it with the project compiler (host or target). Work in this order:
 
