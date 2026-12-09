@@ -8,7 +8,7 @@ globs: ["**/*.cpp", "**/*.hpp", "**/*.cc"]
 **Build**: CMake (`cmake -B build -DCMAKE_BUILD_TYPE=Debug && cmake --build build -j`), warnings `-Wall -Wextra -Wpedantic -Werror`.
 
 **Debug**:
-1. Template errors: read the FIRST error and the "required from here" line; ignore the rest.
+1. Template errors: read the first error and the "required from here" line; ignore the rest.
 2. Crashes: `-fsanitize=address,undefined -g`, then gdb/lldb `bt`.
 3. Dangling references (returning ref to local, iterator invalidation after `push_back`), double free from copying an owning raw pointer (rule of 0/3/5), static init order, object slicing, missing virtual destructor.
 4. Link errors "undefined reference": missing source in CMake target, missing `inline`/template definition in header, C/C++ name mangling (`extern "C"`).

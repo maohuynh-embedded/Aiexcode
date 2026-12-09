@@ -115,6 +115,11 @@ Model local có context nhỏ, nên agent làm giống Aider và SWE-agent:
 - **Gợi ý khi gõ giống Continue:** mỗi gợi ý kèm định nghĩa các hàm/kiểu dùng gần con trỏ, chữ ký các file được include/import và code tương tự trong file mở gần đây; dừng đúng chỗ kết thúc khối theo ngôn ngữ; gõ tiếp theo gợi ý thì dùng lại cache, không gọi model (đỡ GPU).
 - **Skill theo ngôn ngữ:** thêm `languages: [rust]` và/hoặc `globs: ["**/*.rs"]` vào front matter của skill (đọc cả `applyTo` của Copilot, `globs` của Cursor). Skill đó chỉ được chọn khi file đang mở (hoặc project, nếu đang ở file Markdown/không mở file) đúng ngôn ngữ. Có model embedding thì skill còn được chọn theo nghĩa. `/tên-skill` luôn dùng được.
 
+## Prompt của agent và /audit
+
+Prompt của agent theo các bài học mới về thiết kế agent: quy tắc viết thường, không chữ nhấn mạnh; prompt ngắn cho Claude và 5 bước rõ ràng cho model local nhỏ; tiêu chí "xong" rõ ràng (build và test liên quan pass), chỉ kiểm tra một lần ở cuối; sau mỗi bước model được báo số bước và số phút đã dùng.
+`/audit` kiểm tra các file hướng dẫn agent (AGENTS.md, CLAUDE.md, `.ai-skills`, `.claude/skills`, `.ai-commands`...) theo các anti-pattern: chữ nhấn mạnh (IMPORTANT, MUST...), kiểm tra sau mỗi bước, ép dùng sub-agent hoặc khuôn suy luận, ngân sách token quá nhỏ, quy trình dài hơn 10 bước, file luôn gửi kèm quá dài, mô tả skill yếu, thiếu tiêu chí hoàn thành. Chạy ngay trên máy, không cần model; `/audit all` kiểm tra cả skill dùng chung.
+
 ## Tìm kiếm theo nghĩa (RAG)
 
 Agent có tool **semantic_search**: tìm vài đoạn code, tài liệu Markdown/text và PDF trả lời đúng câu hỏi, nên model local không phải đọc cả file.

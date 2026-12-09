@@ -6,6 +6,7 @@ import { answerLang, anyPrivate, AnswerSink, AssistantDeps, gather, Mode, pickSk
 import { t } from "./i18n";
 import { ChatMessage, estimateTokens, ImageInput } from "./providers/types";
 import { FileIndex } from "./mentions";
+import { AuditFile, auditReport } from "./auditCore";
 import { OllamaProvider } from "./providers/ollama";
 import { suggestModels } from "./setup";
 import { fillPrompt, INIT_PROMPT, parseCommandFile, parseSlash, REVIEW_PROMPT, SlashCommand } from "./slashCore";
@@ -69,7 +70,7 @@ const MAX_ITEM_CHARS = 20000;
 const MAX_HISTORY = 16;
 const MAX_IMAGES = 5;
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
-const BUILTINS = ["clear", "compact", "init", "review", "model", "pull", "mcp", "help"] as const;
+const BUILTINS = ["clear", "compact", "init", "review", "audit", "model", "pull", "mcp", "help"] as const;
 const MAX_HISTORY_CHARS = 6000;
 
 function nonce(): string {
@@ -119,6 +120,7 @@ export class ChatView implements vscode.WebviewViewProvider, AnswerSink, AgentUI
       compact: t("Summarize the conversation so far to free context (optional: what to keep)"),
       init: t("Study the project and write AGENTS.md for AI agents"),
       review: t("Review the uncommitted git changes"),
+      audit: t("Check AGENTS.md, CLAUDE.md, skills and commands for agent anti-patterns"),
       model: t("Choose the model for this chat"),
       mcp: t("Show MCP servers and their tools"),
       pull: t("Download a local model with Ollama (e.g. /pull qwen3:8b)"),
@@ -722,6 +724,8 @@ export class ChatView implements vscode.WebviewViewProvider, AnswerSink, AgentUI
         return;
       case "pull":
         return this.pullModel(args);
+      case "audit":
+        return this.audit(args);
       case "init":
         return this.ask(shown, INIT_PROMPT + (args ? `\n\nAlso: ${args}` : ""), mode, false, permission === "auto" ? "auto" : "manual");
       case "review": {
@@ -733,6 +737,27 @@ export class ChatView implements vscode.WebviewViewProvider, AnswerSink, AgentUI
         return this.ask(shown, REVIEW_PROMPT + (args ? `\n\nFocus: ${args}` : ""), mode, false, "ask", undefined, diff);
       }
     }
+  }
+
+  /** /audit: rule-based check of the instructions every agent reads (no model call, no tokens). */
+  private async audit(args: string): Promise<void> {
+    const files: AuditFile[] = [];
+    const read = async (uri: vscode.Uri, kind: AuditFile["kind"]) => {
+      try {
+        files.push({ path: vscode.workspace.asRelativePath(uri, false), text: new TextDecoder().decode(await vscode.workspace.fs.readFile(uri)), kind });
+      } catch {
+        // missing
+      }
+    };
+    const ex = "**/{node_modules,.git,dist,out,build}/**";
+    for (const u of await vscode.workspace.findFiles("{AGENTS.md,CLAUDE.md,GEMINI.md,.cursorrules,.github/copilot-instructions.md,**/AGENTS.md,**/CLAUDE.md}", ex, 50)) await read(u, "rules");
+    for (const u of await vscode.workspace.findFiles("{.ai-skills,.claude/skills,.agents/skills,.codex/skills}/**/SKILL.md", ex, 500)) await read(u, "skill");
+    for (const u of await vscode.workspace.findFiles("{.ai-commands,.claude/commands,.github/prompts,.github/instructions}/**/*.md", ex, 200)) await read(u, "command");
+    if (/user|global|all/i.test(args)) for (const s of this.deps?.skills.all ?? []) if (!files.some((f) => s.path.endsWith(f.path))) files.push({ path: s.path, text: (await vscode.workspace.fs.readFile(vscode.Uri.file(s.path)).then((b) => new TextDecoder().decode(b), () => "")), kind: s.always ? "rules" : "skill" });
+    this.begin({ location: "local", model: "AI Router audit" });
+    this.append(files.length ? auditReport(files) : t("No AGENTS.md, CLAUDE.md, skills or commands found in this workspace."));
+    this.append("\n\n" + t("Rules: emphasis words, checking after every step, forced sub-agents or thinking formats, tiny token budgets, long fixed procedures, long always-sent files, weak skill descriptions, missing done criteria. `/audit all` also checks your global skills."));
+    this.end(t("{0} files checked, no tokens used", String(files.length)));
   }
 
   private help(): void {

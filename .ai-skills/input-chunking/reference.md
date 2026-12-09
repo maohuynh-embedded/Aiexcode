@@ -27,7 +27,7 @@ for f in part_*; do cat header "$f" > "$f.csv"; rm "$f"; done
 QUESTION: <same for all chunks>
 CHUNK <i>/<n> (source: <file> lines <a>-<b>):
 <text>
-Answer ONLY with lines "item | evidence | location". Write NONE if this chunk has nothing.
+Answer only with lines "item | evidence | location". Write NONE if this chunk has nothing.
 ```
 ### Reduce prompt template
 ```

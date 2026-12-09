@@ -7,8 +7,8 @@ Cantata generates a C/C++ test script per source file under test and builds it w
 1. **Project setup**: Cantata project/Makefile with the same compiler options, defines and include paths as the product build; select the source file(s) under test; enable coverage instrumentation (statement, decision, MC/DC as the ASIL requires).
 2. **Generate the test script** from the Cantata IDE (Eclipse) or command line: it creates a test case skeleton per function with parameters, globals and call interface.
 3. **Call control** for every external call:
-   - **Stub**: replaces a function that is NOT in the build (returns programmed values, checks parameters).
-   - **Isolate**: replaces a function that IS in the build, for chosen test cases only.
+   - **Stub**: replaces a function that is not in the build (returns programmed values, checks parameters).
+   - **Isolate**: replaces a function that is in the build, for chosen test cases only.
    - **Wrapper**: intercepts a real call (BEFORE / REPLACE / AFTER sections) to check or modify parameters and return values while the real function still runs.
    Program the expected call order per test case ("expected calls" list with instance numbers, e.g. `HAL_Read#1;HAL_Write#1`); Cantata reports unexpected or missing calls.
 4. **Test cases**: set inputs and globals, call the function, check return values, outputs and globals with Cantata check directives (typed checks for signed/unsigned ints, floats with tolerance, memory blocks, strings); cover normal, boundary, invalid and error paths; one requirement ID per test case (traceability).

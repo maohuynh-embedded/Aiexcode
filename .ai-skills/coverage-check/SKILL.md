@@ -12,4 +12,4 @@ description: Code coverage: measure statement, branch/decision and MC/DC coverag
 5. **Enforce in CI**: `gcovr --fail-under-line 80 --fail-under-branch 70`, `pytest --cov-fail-under=80`, `c8 --check-coverage --lines 80`; publish the report with the test report.
 6. **On target hardware**: coverage on the host build is the norm; for target coverage use tool support (Cantata, CTC++ target mode, gcov with semihosting/dump of `.gcda` via debugger).
 
-Coverage shows what is NOT tested; 100% does not prove correctness — check assertions are meaningful.
+Coverage shows what is not tested; 100% does not prove correctness — check assertions are meaningful.

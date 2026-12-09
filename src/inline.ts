@@ -207,7 +207,7 @@ export class LocalInlineProvider implements vscode.InlineCompletionItemProvider,
           {
             role: "system",
             content:
-              "You are a code completion engine. Reply with ONLY the code to insert at <CURSOR>, no explanation, no code fences. " +
+              "You are a code completion engine. Reply with only the code to insert at <CURSOR>, no explanation, no code fences. " +
               "Reuse the names, helpers, types and test style that already exist in the file and in the project context (the commented lines at the top are from other files of the project). " +
               `Language: ${doc.languageId}. Follow the conventions of this language and of the file.`,
           },

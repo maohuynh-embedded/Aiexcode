@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.14.4
+- Agent prompts follow current agent-design lessons: no emphasis words; a short prompt for Claude (goal, rules, done criteria) and five explicit steps for small local models; "done" = build and relevant tests pass, checked once at the end instead of after every edit.
+- The agent is told its step budget, and after each step how many steps and minutes are used; near the limit it is asked to finish and summarize.
+- `/audit`: rule-based check (no model call) of AGENTS.md, CLAUDE.md, skills and commands for emphasis words, verify-every-step loops, forced sub-agents or thinking formats, tiny token budgets, long fixed procedures, long always-sent files, weak skill descriptions and missing done criteria. `/audit all` includes global skills.
+- Skills cleaned with the same rules (no capitalised emphasis, incremental-implementation checks per finished step).
+
 ## 0.14.3
 - Agent works with any local model: tool calls written as JSON text are read anywhere in the answer (plain, ```json, `<tool_call>`, arrays); models without tool support get the tools in the prompt (`agent.toolMode`).
 - Wrong or shortened paths are matched to the existing file with the same ending.

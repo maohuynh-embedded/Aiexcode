@@ -7,7 +7,8 @@ VS Code extension that answers coding questions with local AI first (Ollama, LM 
 - Type check: `npx tsc --noEmit`
 - Build: `npm run build` (esbuild: src/extension.ts → dist/extension.js, src/webview/chat.ts → media/chat.js)
 - Test: `npm test` (node:test, one file test/core.test.ts, mock HTTP servers on ports 314xx)
-- Package: `npm run package` → local-ai-router-<version>.vsix
+- Package: `npm run package` → release/vsix/local-ai-router-<version>.vsix
+- Done when: `npx tsc --noEmit` and `npm test` pass (run them once when the change is complete).
 
 ## Layout
 - src/extension.ts – activation, commands, wiring
@@ -23,9 +24,9 @@ VS Code extension that answers coding questions with local AI first (Ollama, LM 
 - User-facing text: `t("English text")`; add the Vietnamese text to l10n/bundle.l10n.vi.json (and package.nls.vi.json for settings).
 - Settings live under `localAiRouter.*` in package.json.
 - Webview: strict CSP, escape all model output, no inline scripts.
-- Never send files matched by .aiignore to Claude; redact secrets before online calls.
+- Files matched by .aiignore are not sent to Claude; secrets are redacted before online calls.
 
 ## Do not
 - Edit dist/, media/chat.js or out/ (generated).
-- Commit .vsix files, secrets or node_modules.
+- Commit .vsix files, secrets or node_modules; add session links to commit messages.
 - Push, tag or publish unless asked.

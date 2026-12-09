@@ -116,6 +116,11 @@ Local models have small context windows, so the agent works like Aider and SWE-a
 - **Big inputs:** Ollama's default context is only a few thousand tokens and cuts longer input silently. The context window now grows with the input (up to `local.maxContextTokens`, 32K by default, and the model's limit). Input that is still too big is read in parts: each part is filtered for what the question needs, then the model answers from the result (`local.splitLargeInput`).
 - **Repo map from the language server:** `repo_map` and `file_outline` use the language server's symbols when one answers (exact for C macros, Rust generics, nested types) and fall back to regexes.
 
+## Agent prompts and /audit
+
+The agent prompts follow current findings on agent design: plain rules without emphasis words, a short prompt for Claude and five explicit steps for small local models, a clear "done" (build and relevant tests pass) checked once at the end, and the step and time budget shown to the model after each step.
+`/audit` checks the instructions your agents read (AGENTS.md, CLAUDE.md, `.ai-skills`, `.claude/skills`, `.ai-commands`...) for patterns that cost tokens or quality: emphasis words (IMPORTANT, MUST...), checking after every step, forced sub-agents or thinking formats, tiny token budgets, procedures longer than 10 steps, long always-sent files, weak skill descriptions and missing done criteria. It runs locally without a model; `/audit all` also checks your global skills.
+
 ## Semantic search (RAG)
 
 The agent has a **semantic_search** tool: it finds the few passages of code, Markdown/text documents and PDFs that answer a question, so a local model does not need to read whole files.

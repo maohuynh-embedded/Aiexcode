@@ -2,7 +2,7 @@
 name: agent-tool-design
 description: Build tools for AI agents and automation like Claude's tools: clear CLI scripts, JSON input/output, function-calling schemas, MCP tools, safe file edit/search/run tools; tạo tools như Claude, viết tool cho AI, tool calling
 ---
-A good tool does ONE job, has a precise name and description, takes few typed arguments, returns short structured output, and fails with an actionable message. Claude Code's tools are the model: Read (file + line range), Edit (exact old → new text, must be unique), Write, Grep/Glob (search), Bash (command with timeout), Todo.
+A good tool does one job, has a precise name and description, takes few typed arguments, returns short structured output, and fails with an actionable message. Claude Code's tools are the model: Read (file + line range), Edit (exact old → new text, must be unique), Write, Grep/Glob (search), Bash (command with timeout), Todo.
 
 **Design checklist**
 1. **Name + description** say what it does, when to use it, and what it returns ("Search files for a regex. Returns path:line: text, max 100 hits. Use before read_file").

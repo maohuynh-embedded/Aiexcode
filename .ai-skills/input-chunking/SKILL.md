@@ -7,7 +7,7 @@ Small/old local models have 4K–32K tokens of context (~3–4 characters per to
 1. **Measure first**: `wc -c file` / `wc -l file`; tokens ≈ chars / 3.5. Budget for input = context − system prompt − answer (keep ~30% free).
 2. **Narrow before reading**: `grep -n`, `search_text`, `semantic_search`, `file_outline`, PDF page ranges. Often only 1–5% of a file matters.
 3. **Split on structure**, not fixed size: headings/requirement IDs for specs, functions for code, pages for PDF, time windows for logs, N rows (+ header row repeated) for CSV. Chunk ≈ 25–40% of the context, 5–10% overlap.
-4. **Map**: one prompt per chunk with the SAME question and a fixed output format ("list matching items as `id | value | location`; write NONE if nothing"). Keep chunk-local facts with their location (file:line, page).
+4. **Map**: one prompt per chunk with the same question and a fixed output format ("list matching items as `id | value | location`; write NONE if nothing"). Keep chunk-local facts with their location (file:line, page).
 5. **Reduce**: merge the small per-chunk outputs (dedupe, sort), then answer from the merged notes only. If the notes are still too big, reduce in a tree (pairs of notes).
 6. **Verify**: spot-check 2–3 facts against the source by line/page.
 

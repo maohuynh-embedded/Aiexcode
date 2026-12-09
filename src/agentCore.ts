@@ -381,7 +381,7 @@ export function textToolsPrompt(tools: ToolSpec[]): string {
     })
     .join("\n");
   return [
-    "TOOLS. To use a tool, reply with ONLY this JSON in a ```json block, then stop and wait for the result:",
+    "TOOLS. To use a tool, reply with only this JSON in a ```json block, then stop and wait for the result:",
     '```json\n{"name": "<tool name>", "parameters": {<arguments>}}\n```',
     "One tool call per reply. When the task is done, reply with plain text (no JSON).",
     "Available tools:",

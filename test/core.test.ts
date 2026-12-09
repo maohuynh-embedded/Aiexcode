@@ -903,3 +903,21 @@ test("repo map: outline from language-server symbols", () => {
   const out = symbolOutline([{ name: "Clock", kind: 22, line: 0, children: [{ name: "h", kind: 7, line: 1 }] }, { name: "tick", kind: 5, line: 4 }], lines);
   assert.deepEqual(out.map((l) => l.trim()), ["1: struct Clock", "2:   h: u8,", "5: pub fn tick(&mut self)"]);
 });
+
+import { auditFile, auditReport } from "../src/auditCore";
+
+test("audit: boosters, verify loops, sub-agents, long procedures, size, descriptions, done criteria", () => {
+  const rules = auditFile({ path: "CLAUDE.md", kind: "rules", text: "IMPORTANT: you MUST verify after each step.\nAlways use a sub-agent for every task.\nThink step by step.\n" + "x".repeat(500) });
+  const ids = rules.map((f) => f.rule);
+  assert.ok(ids.includes("booster"));
+  assert.ok(ids.includes("verify-every-step"));
+  assert.ok(ids.includes("forced-subagents"));
+  assert.ok(ids.includes("forced-thinking"));
+  assert.ok(ids.includes("no-done-criteria"));
+  const steps = Array.from({ length: 12 }, (_, i) => `${i + 1}. do thing ${i}`).join("\n");
+  assert.ok(auditFile({ path: "s/SKILL.md", kind: "skill", text: `---\nname: s\ndescription: x\n---\n${steps}` }).some((f) => f.rule === "fixed-process"));
+  assert.ok(auditFile({ path: "s/SKILL.md", kind: "skill", text: "---\nname: s\ndescription: x\n---\nbody" }).some((f) => f.rule === "weak-description"));
+  // Code blocks are ignored; clean text gives no findings.
+  assert.equal(auditFile({ path: "AGENTS.md", kind: "rules", text: "Done when tests pass.\n```\nIMPORTANT_CONST = 1\n```\n" }).length, 0);
+  assert.ok(auditReport([{ path: "a.md", kind: "rules", text: "NEVER do X" }]).includes("booster"));
+});

@@ -65,28 +65,39 @@ export function pickAgentLocal(cands: LocalCandidate[]): LocalCandidate | undefi
   return cfg().get<string>("agent.toolMode", "auto") === "native" ? undefined : any.sort(bySize)[0];
 }
 
-function systemPrompt(root: string, lang: string, plan: boolean, local: boolean): string {
+/**
+ * Agent system prompt. Claude gets a short prompt (goal, rules, done criteria) and decides how to work;
+ * small local models also get a few explicit steps. No emphasis words: they cost tokens and do not help.
+ */
+function systemPrompt(root: string, lang: string, plan: boolean, local: boolean, maxSteps: number): string {
   const planRules = plan
     ? [
-        "PLAN MODE: you may only look at the project (list_dir, read_file, search_text). Do not try to change anything.",
-        "Study what is needed, then reply with a clear, numbered implementation plan: files to create or change, what to change in each, commands to run, and how to verify. The user will approve the plan before anything is done.",
+        "Plan mode: look at the project (list_dir, read_file, search_text, repo_map) but change nothing.",
+        "Reply with a numbered implementation plan: files to create or change, what changes in each, commands to run, and how to verify. The user approves the plan before anything is done.",
       ]
-    : ["For work with several steps, keep a task list with todo_write and update it as you go."];
-  return [
-    ...planRules,
+    : ["For work with several steps, keep a short task list with todo_write."];
+  const common = [
     "You are the coding agent of AI Router, working inside VS Code on the user's project.",
     `Project root: ${root}. OS: ${os.platform()}. Shell commands run in the project root.`,
-    "Use the tools to look at and change the project yourself: do not print code for the user to copy, and do not ask the user to run commands you can run.",
-    "Paths are relative to the project root. Read a file before editing it. Use edit_file for small changes and write_file for new files or full rewrites.",
-    "Keep commands non-interactive (no editors, no prompts). Do not delete files or push to git unless the user asked.",
-    "If a tool fails, read the error and try another way. When the task is done, reply with a short summary of what you changed and how to check it.",
-    ...(local
-      ? [
-          "Your context window is small. Do NOT read the whole project first. Start with repo_map (or file_outline for one file, or semantic_search for questions about behaviour and documents), then read only the line ranges you need with read_file start_line/end_line, and start writing as soon as you know enough.",
-          "Work on one file or module at a time. Old tool outputs are removed after a few steps, so keep what you learned in todo_write notes or your messages.",
-          "Keep command output short (| head -50, -q, --silent, run one test file).",
-        ]
-      : []),
+    "Use the tools to look at and change the project yourself; do not print code for the user to copy or ask the user to run commands you can run.",
+    "Keep commands non-interactive. Delete files or push to git only when the user asked.",
+    "Done means: the change builds and the relevant tests pass (use the build/test commands from AGENTS.md when it has them). Run that check once when the changes are complete, not after every edit; if it fails, fix and run it again.",
+    "Finish with a short summary of what you changed and how to check it.",
+  ];
+  const localRules = [
+    `Your context window is small and each step is slow on this machine; you have at most ${maxSteps} tool steps.`,
+    "How to work:",
+    "1. Find the place: repo_map, semantic_search (behaviour, documents) or search_text (exact names). Do not read the whole project.",
+    "2. Read only the lines you need (read_file with start_line/end_line, or file_outline).",
+    "3. Change one file at a time: edit_file for small changes (old_text copied exactly from the file), write_file for new files.",
+    "4. When all changes are made, run the build or tests once.",
+    "5. Reply with the summary.",
+    "Old tool outputs are removed after a few steps: keep important facts in todo_write notes. Keep command output short (| head -50, -q).",
+  ];
+  return [
+    ...planRules,
+    ...common,
+    ...(local ? localRules : [`You have at most ${maxSteps} tool steps.`]),
     lang === "vi" ? "Write your replies in Vietnamese." : "Write your replies in English.",
   ].join("\n");
 }
@@ -180,7 +191,7 @@ export async function runAgent(deps: AssistantDeps, sink: AnswerSink, ui: AgentU
   const agentSkills = budgetSkill && !req.skills.includes(budgetSkill) ? [budgetSkill, ...req.skills] : req.skills;
   const skills = renderSkills(agentSkills, cfg().get<number>(online ? "skills.maxTokensOnline" : "skills.maxTokensLocal", online ? 6000 : 2500), { canReadMore: true });
   const plan = req.permission === "plan";
-  const system = systemPrompt(root.uri.fsPath, answerLang(), plan, !online) + (skills ? `\n\n${skills}` : "");
+  const system = systemPrompt(root.uri.fsPath, answerLang(), plan, !online, cfg().get<number>("agent.maxSteps", 25)) + (skills ? `\n\n${skills}` : "");
   const mcpTools = deps.mcp ? await deps.mcp.tools(req.permission === "plan", (m) => sink.status(m)) : [];
   const tools = [...toolsFor(req.permission), ...mcpTools];
   // "auto": native tool calls, and tool calls written as text are read too; "text": tools described in the prompt.
@@ -513,6 +524,13 @@ export async function runAgent(deps: AssistantDeps, sink: AnswerSink, ui: AgentU
         if (online && findSecrets(out).length) out = redactSecrets(out);
         if (call.name !== "todo_write") ui.toolEnd(call.id, result.ok, clip(result.out, 4000));
         messages.push({ role: "tool", toolCallId: call.id, name: call.name, content: out, isError: !result.ok });
+      }
+      // Time and step budget, so the model can plan (appended at the end: the prompt cache stays valid).
+      const last = messages[messages.length - 1];
+      if (last?.role === "tool") {
+        const left = maxSteps - step;
+        const mins = ((Date.now() - started) / 60000).toFixed(1);
+        last.content += `\n[step ${step} of ${maxSteps}, ${mins} min used${left <= 3 ? `, ${left} left: finish the change, run the check and summarize` : ""}]`;
       }
       if (step === maxSteps) sink.status(t("Reached the step limit ({0}).", maxSteps));
     }
