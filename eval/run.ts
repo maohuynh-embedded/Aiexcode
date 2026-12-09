@@ -22,7 +22,7 @@ interface Result {
   model: string; task: string; run: number; success: boolean; steps: number; seconds: number;
   toolCalls: number; toolErrors: number; textCalls: number; searchReplace: number;
   edits: number; editFails: number; fuzzyEdits: number; pathFixes: number;
-  inputTokens: number; outputTokens: number; stopped: string; checkOutput: string; error?: string;
+  inputTokens: number; outputTokens: number; stopped: string; checkOutput: string; error?: string; textModeSwitches?: number;
 }
 
 const EVAL = path.resolve(__dirname, "..", "eval");
@@ -180,8 +180,9 @@ async function runTask(provider: OllamaProvider, model: string, task: Task, run:
         res = await provider.chatTools(model, textTools ? withText(messages) : messages, textTools ? [] : TOOLS, { signal: ac.signal, maxTokens: 8192, contextTokens: o.ctx, think: false });
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
-        if (!textTools && o.toolMode === "auto" && /does not support tools/i.test(msg)) {
+        if (!textTools && o.toolMode === "auto" && /does not support tools|invalid (arguments|character|json)[^\n]*tool|repair failed|error parsing tool call|failed to parse tool/i.test(msg)) {
           textTools = true;
+          stats.textModeSwitches = (stats.textModeSwitches ?? 0) + 1;
           step--;
           continue;
         }

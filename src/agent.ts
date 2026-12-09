@@ -424,8 +424,12 @@ export async function runAgent(deps: AssistantDeps, sink: AnswerSink, ui: AgentU
           res = await call();
         } catch (err) {
           // Models without tool support ("does not support tools"): describe the tools in the prompt instead.
-          if (online || textTools || !/does not support tools|tools? (are|is) not supported|tool.?use is not supported/i.test(err instanceof Error ? err.message : String(err))) throw err;
-          deps.log.appendLine(`agent: ${model} has no native tool calling; using tools described in the prompt`);
+          const msg = err instanceof Error ? err.message : String(err);
+          // Broken tool-call JSON that the server could not repair (Ollama HTTP 500 "invalid arguments in call to tool"):
+          // ask again with the tools in the prompt, so the call is read from the text instead.
+          const badArgs = /invalid (arguments|character|json)[^\n]*tool|repair failed|error parsing tool call|failed to parse tool/i.test(msg);
+          if (online || textTools || !(badArgs || /does not support tools|tools? (are|is) not supported|tool.?use is not supported/i.test(msg))) throw err;
+          deps.log.appendLine(badArgs ? `agent: ${model} wrote a broken tool call (${msg.slice(0, 160)}); using tools described in the prompt` : `agent: ${model} has no native tool calling; using tools described in the prompt`);
           textTools = true;
           res = await call();
         }

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.14.6
+- Agent: when Ollama rejects a broken tool call ("invalid arguments in call to tool ... repair failed", HTTP 500, seen with gemma4), the step is asked again with the tools in the prompt and the call is read from the text, instead of stopping the run.
+- Fixed abort listeners piling up on long agent runs (MaxListenersExceededWarning).
+- First eval numbers (gemma4:12b, 7 C tasks): 5/7 solved, 0 failed edits out of 8 (6 saved by the fuzzy matching).
+
 ## 0.14.5
 - Reliable edits: `edit_file` matches text copied imperfectly (trailing spaces, indentation, line numbers from `read_file`, blank lines), re-indents the new text to the file, and only accepts a unique match; on a miss it shows the closest lines and suggests `write_file` for small files.
 - Aider-style SEARCH/REPLACE blocks in a model's answer are applied as edits (an empty SEARCH creates the file).

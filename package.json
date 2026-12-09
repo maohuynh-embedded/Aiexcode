@@ -2,7 +2,7 @@
   "name": "local-ai-router",
   "displayName": "%displayName%",
   "description": "%description%",
-  "version": "0.14.5",
+  "version": "0.14.6",
   "publisher": "maohuynh",
   "license": "MIT",
   "icon": "media/icon.png",

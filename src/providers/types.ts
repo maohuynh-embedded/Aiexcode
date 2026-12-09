@@ -149,11 +149,18 @@ export async function postRaw(url: string, body: unknown, signal?: AbortSignal, 
     req.on("error", (err) => reject(signal?.aborted ? abortError() : connectionError(url, err)));
     if (signal) {
       if (signal.aborted) return reject(abortError());
-      signal.addEventListener("abort", () => req.destroy(abortError()), { once: true });
+      const onAbort = () => req.destroy(abortError());
+      signal.addEventListener("abort", onAbort, { once: true });
+      // Remove the listener when the request ends, so long agent runs do not pile up listeners on one signal.
+      req.on("close", () => signal.removeEventListener("abort", onAbort));
     }
     req.end(data);
   });
-  if (signal) signal.addEventListener("abort", () => res.destroy(abortError()), { once: true });
+  if (signal) {
+    const onAbort = () => res.destroy(abortError());
+    signal.addEventListener("abort", onAbort, { once: true });
+    res.on("close", () => signal.removeEventListener("abort", onAbort));
+  }
   const status = res.statusCode ?? 0;
   const out = new Response(status === 204 ? null : (Readable.toWeb(res) as unknown as ReadableStream), {
     status: status || 200,
