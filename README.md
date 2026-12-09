@@ -114,6 +114,7 @@ Local models have small context windows, so the agent works like Aider and SWE-a
 - **Tool calls written as text:** many local models (llama3.1, qwen2.5-coder...) print `{"name": "read_file", "arguments": {...}}` instead of a real tool call, sometimes after a sentence. The agent finds such JSON anywhere in the answer (plain, in a ```json block or in `<tool_call>` tags) and runs it when the name is one of its tools. Models without tool support get the tools described in the prompt instead (`agent.toolMode`: `auto`, `native`, `text`), so any local model can run the agent.
 - **Wrong paths:** when a model shortens or mangles a path (`project/README.md` for `rust_project/project/README.md`, or an absolute path from another machine), the file with the same ending is used, or the agent gets a list of candidates.
 - **Big inputs:** Ollama's default context is only a few thousand tokens and cuts longer input silently. The context window now grows with the input (up to `local.maxContextTokens`, 32K by default, and the model's limit). Input that is still too big is read in parts: each part is filtered for what the question needs, then the model answers from the result (`local.splitLargeInput`).
+- **Edits that land:** `edit_file` accepts text copied imperfectly: trailing spaces, lost or changed indentation (the new text gets the file's indentation), line numbers copied from `read_file`, extra blank lines. Only a unique match is used. When nothing matches, the agent gets the closest lines with their numbers (and, for small files, the hint to rewrite the whole file). Aider-style `<<<<<<< SEARCH / ======= / >>>>>>> REPLACE` blocks under a file path are also applied, since many coder models are trained on that format.
 - **Repo map from the language server:** `repo_map` and `file_outline` use the language server's symbols when one answers (exact for C macros, Rust generics, nested types) and fall back to regexes.
 
 ## Agent prompts and /audit
@@ -210,7 +211,16 @@ UI strings live in `package.nls.json` / `package.nls.vi.json` (commands, setting
 ## Build and test
 ```
 npm install
-npm test          # 41 tests with simulated Ollama, LM Studio, Claude servers
+npm test          # 62 tests with simulated Ollama, LM Studio, Claude servers
 npm run package   # builds the .vsix
 ```
+
+### Measuring local models (eval)
+`eval/` holds 23 small tasks on three fixture projects (C, Python, JavaScript): bug fixes, new functions, renames, new modules, tests, edits in large files and in tab-indented code. Each task is checked by hidden tests after the agent ends.
+```
+npm run eval -- --model qwen2.5-coder:7b --model llama3.1:8b      # needs Ollama, cc, python3, node
+npm run eval -- --model qwen2.5-coder:7b --tasks "c-*,py-low-stock" --repeat 3
+npm run eval -- --selftest                                         # checks the tasks with reference solutions
+```
+It runs the same prompt, tools, text tool-call recovery, fuzzy edits and context masking as the extension, and writes `eval/results/eval-<time>.md` and `.json`: success rate, steps, minutes, tool errors, failed/fuzzy edits, tool calls found in text, SEARCH/REPLACE blocks and path fixes per model and task. Options: `--ctx 16384`, `--tool-mode auto|native|text`, `--timeout-min 10`, `--url`, `--keep` (keep the work folders).
 Try it: open the folder in VS Code, run `npm run build`, press F5, pick "VS Code Extension Development".

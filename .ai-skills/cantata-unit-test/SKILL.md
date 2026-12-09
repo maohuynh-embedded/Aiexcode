@@ -16,4 +16,4 @@ Cantata generates a C/C++ test script per source file under test and builds it w
 6. **Coverage gaps**: Cantata shows uncovered statements/decisions/conditions; add test cases or document justification. Use coverage rule sets (e.g. 100% statement+decision, MC/DC for ASIL D) as pass criteria.
 7. **Reports**: export HTML/XML/ASCII; keep test scripts and reports in version control with the software version for ISO 26262/ASPICE evidence (Cantata has a tool qualification kit).
 
-Keep the exact macro names from your Cantata version's generated script and manual (they differ by version); copy the style of existing scripts in the project. For C modules without Cantata, the same structure works with Unity + CMock (see lang-c, unit-test-framework).
+Keep the exact macro names from your Cantata version's generated script and manual (they differ by version); copy the style of existing scripts in the project. For C modules without Cantata, the same structure works with Unity + CMock or GoogleTest; other qualified tools (VectorCAST, TESSY, LDRA, Parasoft) use the same concepts: see unit-test-tool-selection.

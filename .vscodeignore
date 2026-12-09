@@ -11,3 +11,4 @@ release
 .ai-commands
 .github
 AGENTS.md
+eval/**

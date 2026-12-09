@@ -14,4 +14,4 @@ Goal: one command runs all unit tests, fast, on the host, with a clear folder la
 5. **First tests**: for each module, one file with 2–4 tests of its public functions (happy path, edge case, error). Mock only I/O: VS Code API, network, files, hardware registers.
 6. **Run it**, fix until green, then add it to CI and the README.
 
-Work module by module (see local-context-budget). Details and templates for each stack: read_skill "unit-test-framework".
+Work module by module (see local-context-budget). Details and templates for each stack: read_skill "unit-test-framework"; per tool: googletest, unity-cmock-ceedling, cpputest, catch2, pytest-testing, jest-vitest, junit-mockito, dotnet-xunit-nunit (see unit-test-tool-selection).

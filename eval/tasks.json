@@ -1,0 +1,166 @@
+{
+  "version": 1,
+  "tasks": [
+    {
+      "id": "c-fix-ringbuf-full",
+      "fixture": "c-sensor",
+      "prompt": "rb_push overwrites data when the ring buffer is already full. Fix it so a push on a full buffer returns false and keeps the data.",
+      "check": "sh check.sh",
+      "maxSteps": 15
+    },
+    {
+      "id": "c-add-rb-count",
+      "fixture": "c-sensor",
+      "prompt": "Add a function `size_t rb_count(const ringbuf_t *rb)` to the ring buffer module (declare it in ringbuf.h) that returns the number of stored bytes.",
+      "check": "sh check.sh",
+      "maxSteps": 15
+    },
+    {
+      "id": "c-temp-clamp",
+      "fixture": "c-sensor",
+      "prompt": "temp_from_adc gives wrong values for raw readings outside 0..4095 (sensor glitches). Clamp the result to the range -40..125.",
+      "check": "sh check.sh",
+      "maxSteps": 15
+    },
+    {
+      "id": "c-fix-crc8",
+      "fixture": "c-sensor",
+      "prompt": "crc8 does not match the CRC-8/SMBUS value from the header comment: crc8 of the ASCII string \"123456789\" must be 0xF4. Find and fix the bug.",
+      "check": "sh check.sh",
+      "maxSteps": 15
+    },
+    {
+      "id": "c-rename-init",
+      "fixture": "c-sensor",
+      "prompt": "Rename the function rb_init to ringbuf_init everywhere in the project (header, source and tests).",
+      "check": "sh check.sh && ! grep -rn 'rb_init' src tests",
+      "maxSteps": 15
+    },
+    {
+      "id": "c-null-checks",
+      "fixture": "c-sensor",
+      "prompt": "Make rb_push and rb_pop safe against NULL pointers: they must return false when rb (or out, for rb_pop) is NULL.",
+      "check": "sh check.sh",
+      "maxSteps": 15
+    },
+    {
+      "id": "c-write-test",
+      "fixture": "c-sensor",
+      "prompt": "Write a unit test tests/test_crc_known.c for crc8 (a main that returns non-zero on failure, like tests/test_basic.c) that checks crc8 of an empty buffer is 0 and of the single byte 0x00 is 0. Make sure `sh check.sh` passes.",
+      "check": "sh check.sh && test -f tests/test_crc_known.c && grep -q crc8 tests/test_crc_known.c",
+      "maxSteps": 15
+    },
+    {
+      "id": "py-remove-insufficient",
+      "fixture": "py-inventory",
+      "prompt": "Inventory.remove lets the quantity go negative. Make it raise ValueError when there is not enough stock (and when the item does not exist), without changing the quantity.",
+      "check": "python3 -m unittest discover -s tests -q",
+      "maxSteps": 15
+    },
+    {
+      "id": "py-low-stock",
+      "fixture": "py-inventory",
+      "prompt": "Add a method low_stock(threshold) to Inventory that returns the names of items whose quantity is below threshold, sorted alphabetically.",
+      "check": "python3 -m unittest discover -s tests -q",
+      "maxSteps": 15
+    },
+    {
+      "id": "py-average-empty",
+      "fixture": "py-inventory",
+      "prompt": "Running the report crashes with:\n  File \"inventory.py\", line 23, in average_price\n    return sum(i[\"price\"] for i in self.items.values()) / len(self.items)\nZeroDivisionError: division by zero\nFix it: an empty inventory has an average price of 0.0.",
+      "check": "python3 -m unittest discover -s tests -q",
+      "maxSteps": 15
+    },
+    {
+      "id": "py-parse-robust",
+      "fixture": "py-inventory",
+      "prompt": "Make lineparser.parse_line robust: strip spaces around fields, and return None for blank lines and comment lines starting with #. Bad numbers must still raise ValueError.",
+      "check": "python3 -m unittest discover -s tests -q",
+      "maxSteps": 15
+    },
+    {
+      "id": "py-load-csv",
+      "fixture": "py-inventory",
+      "prompt": "Add a function load_csv(path) to inventory.py that reads a CSV file line by line with lineparser.parse_line (skip lines where it returns None, if any) and returns a filled Inventory.",
+      "check": "python3 -m unittest discover -s tests -q",
+      "maxSteps": 15
+    },
+    {
+      "id": "py-discount-module",
+      "fixture": "py-inventory",
+      "prompt": "Create a new module discount.py with apply_discount(price, percent) that returns the price reduced by percent (rounded to 2 decimals) and raises ValueError when percent is not between 0 and 100.",
+      "check": "python3 -m unittest discover -s tests -q",
+      "maxSteps": 15
+    },
+    {
+      "id": "py-write-tests",
+      "fixture": "py-inventory",
+      "prompt": "Write unittest tests for lineparser.parse_line in tests/test_parser_cases.py: at least 3 test methods (a valid line, a bad quantity that raises ValueError, a price with decimals). Run them.",
+      "check": "python3 -m unittest discover -s tests -q && test -f tests/test_parser_cases.py && [ $(grep -c 'def test' tests/test_parser_cases.py) -ge 3 ]",
+      "maxSteps": 15
+    },
+    {
+      "id": "py-large-file-fix",
+      "fixture": "py-inventory",
+      "prompt": "presets.lookup_baud should be case-insensitive and return None for unknown names (see its docstring), but it raises KeyError. Fix it. presets.py is a large file: change only that function.",
+      "check": "python3 -m unittest discover -s tests -q && [ $(wc -l < presets.py) -ge 200 ]",
+      "maxSteps": 15
+    },
+    {
+      "id": "js-fix-slugify",
+      "fixture": "js-utils",
+      "prompt": "slugify(\"Hello   World!\") returns \"hello---world\". It should collapse runs of spaces/dashes into one dash and drop leading/trailing dashes, giving \"hello-world\".",
+      "check": "node --test test/slug.hidden.test.js",
+      "maxSteps": 15
+    },
+    {
+      "id": "js-average-empty",
+      "fixture": "js-utils",
+      "prompt": "average([]) returns NaN, which breaks the dashboard. An empty list must give 0. Fix it and add a test for it in test/math.test.js.",
+      "check": "node --test test/avg.hidden.test.js && test -f test/math.test.js && node --test test/math.test.js",
+      "maxSteps": 15
+    },
+    {
+      "id": "js-add-chunk",
+      "fixture": "js-utils",
+      "prompt": "Add a function chunk(items, size) to src/array.js that splits an array into arrays of length size (the last one may be shorter). size < 1 must throw a RangeError. It must also be exported from src/index.js.",
+      "check": "node --test test/chunk.hidden.test.js",
+      "maxSteps": 15
+    },
+    {
+      "id": "js-format-bytes",
+      "fixture": "js-utils",
+      "prompt": "formatBytes(1024) returns \"1024 B\" but should return \"1.0 KB\"; the same boundary bug exists for MB. Fix it.",
+      "check": "node --test test/bytes.hidden.test.js",
+      "maxSteps": 15
+    },
+    {
+      "id": "js-parse-query",
+      "fixture": "js-utils",
+      "prompt": "Create src/url.js with parseQuery(query) that turns \"a=1&b=x%20y&flag\" into { a: \"1\", b: \"x y\", flag: \"\" } (a leading \"?\" is ignored), and export it from src/index.js.",
+      "check": "node --test test/url.hidden.test.js",
+      "maxSteps": 15
+    },
+    {
+      "id": "js-move-clamp",
+      "fixture": "js-utils",
+      "prompt": "Move the function clamp from src/math.js into a new file src/number.js. src/index.js must still export clamp, and src/math.js must no longer define it.",
+      "check": "node --test test/clamp.hidden.test.js && test -f src/number.js && ! grep -q 'function clamp' src/math.js",
+      "maxSteps": 15
+    },
+    {
+      "id": "js-tabs-timeout",
+      "fixture": "js-utils",
+      "prompt": "Change the default request timeout in src/client.js from 3000 ms to 5000 ms. Keep the file's tab indentation.",
+      "check": "node --test test/client.hidden.test.js && grep -q '^\t\t\ttimeoutMs: 5000' src/client.js",
+      "maxSteps": 15
+    },
+    {
+      "id": "js-large-leap-year",
+      "fixture": "js-utils",
+      "prompt": "isLeapYear in src/dates.js is wrong for century years (1900 is not a leap year, 2000 is). Fix it. The file is long: change only that function.",
+      "check": "node --test test/leap.hidden.test.js && [ $(wc -l < src/dates.js) -ge 400 ]",
+      "maxSteps": 15
+    }
+  ]
+}

@@ -111,6 +111,7 @@ Model local có context nhỏ, nên agent làm giống Aider và SWE-agent:
 - **Lệnh gọi tool in ra thành chữ:** nhiều model local (llama3.1, qwen2.5-coder...) in `{"name": "read_file", "arguments": {...}}` thay vì gọi tool thật, đôi khi sau một câu văn. Agent tìm JSON đó ở bất kỳ đâu trong câu trả lời (JSON trần, khối ```json hoặc `<tool_call>`) và chạy nếu tên có trong danh sách tool. Model không hỗ trợ tool thì được mô tả tool ngay trong prompt (`agent.toolMode`: `auto`, `native`, `text`), nên model local nào cũng chạy được agent.
 - **Đường dẫn sai:** khi model rút gọn hoặc làm hỏng đường dẫn (`project/README.md` thay cho `rust_project/project/README.md`, hay đường dẫn tuyệt đối của máy khác), extension dùng file có phần đuôi giống, hoặc đưa danh sách file gần đúng cho agent.
 - **Input lớn:** context mặc định của Ollama chỉ vài nghìn token và tự cắt phần dư. Giờ context tăng theo độ dài input (tối đa `local.maxContextTokens`, mặc định 32K, và giới hạn của model). Input vẫn quá lớn thì được đọc từng phần, giữ lại phần câu hỏi cần rồi mới trả lời (`local.splitLargeInput`).
+- **Sửa file trúng hơn:** `edit_file` chấp nhận đoạn text model chép không chuẩn: thừa khoảng trắng cuối dòng, mất hoặc sai thụt lề (text mới được thụt lề theo file), chép cả số dòng từ `read_file`, thừa dòng trống. Chỉ dùng khi khớp đúng một chỗ. Không khớp thì agent nhận lại các dòng gần giống nhất kèm số dòng (file nhỏ thì gợi ý viết lại cả file). Khối `<<<<<<< SEARCH / ======= / >>>>>>> REPLACE` kiểu Aider dưới tên file cũng được áp dụng, vì nhiều model code được huấn luyện theo định dạng này.
 - **Repo map từ language server:** `repo_map` và `file_outline` dùng symbol của language server khi có (chính xác với macro C, generic Rust, kiểu lồng nhau), không có thì dùng regex.
 - **Gợi ý khi gõ giống Continue:** mỗi gợi ý kèm định nghĩa các hàm/kiểu dùng gần con trỏ, chữ ký các file được include/import và code tương tự trong file mở gần đây; dừng đúng chỗ kết thúc khối theo ngôn ngữ; gõ tiếp theo gợi ý thì dùng lại cache, không gọi model (đỡ GPU).
 - **Skill theo ngôn ngữ:** thêm `languages: [rust]` và/hoặc `globs: ["**/*.rs"]` vào front matter của skill (đọc cả `applyTo` của Copilot, `globs` của Cursor). Skill đó chỉ được chọn khi file đang mở (hoặc project, nếu đang ở file Markdown/không mở file) đúng ngôn ngữ. Có model embedding thì skill còn được chọn theo nghĩa. `/tên-skill` luôn dùng được.
@@ -205,7 +206,16 @@ Lệnh **AI Router: Tạo / mở file .aiignore** tạo file mẫu ở gốc wor
 ## Build và test
 ```
 npm install
-npm test          # 41 test với server giả lập Ollama, LM Studio, Claude
+npm test          # 62 test với server giả lập Ollama, LM Studio, Claude
 npm run package   # tạo file .vsix
 ```
+
+### Đo model local (eval)
+`eval/` có 23 task nhỏ trên ba project mẫu (C, Python, JavaScript): sửa bug, thêm hàm, đổi tên, tạo module, viết test, sửa trong file lớn và file thụt lề bằng tab. Mỗi task được chấm bằng test ẩn sau khi agent xong.
+```
+npm run eval -- --model qwen2.5-coder:7b --model llama3.1:8b      # cần Ollama, cc, python3, node
+npm run eval -- --model qwen2.5-coder:7b --tasks "c-*,py-low-stock" --repeat 3
+npm run eval -- --selftest                                         # kiểm tra task bằng lời giải mẫu
+```
+Bộ đo dùng đúng prompt, tool, cách đọc lệnh gọi tool dạng chữ, sửa file so khớp mềm và cắt context như extension, rồi ghi `eval/results/eval-<thời gian>.md` và `.json`: tỉ lệ thành công, số bước, số phút, lỗi tool, lần sửa hỏng/so khớp mềm, lệnh tool đọc từ chữ, khối SEARCH/REPLACE và đường dẫn được sửa, theo từng model và task. Tùy chọn: `--ctx 16384`, `--tool-mode auto|native|text`, `--timeout-min 10`, `--url`, `--keep` (giữ thư mục làm việc).
 Chạy thử: mở thư mục trong VS Code, `npm run build`, bấm F5, chọn "VS Code Extension Development".

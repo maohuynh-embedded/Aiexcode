@@ -206,19 +206,95 @@ export function clip(text: string, max = 8000): string {
 }
 
 /** Replaces exactly one occurrence. Returns undefined with a reason when it is missing or not unique. */
-export function replaceOnce(text: string, oldText: string, newText: string): { text?: string; error?: string } {
+export function replaceOnce(text: string, oldText: string, newText: string): { text?: string; error?: string; note?: string } {
   if (!oldText) return { error: "old_text is empty" };
   const first = text.indexOf(oldText);
-  if (first < 0) {
-    // Models often get line endings or trailing spaces wrong: try again ignoring \r.
-    const t2 = text.replace(/\r\n/g, "\n");
-    const o2 = oldText.replace(/\r\n/g, "\n");
-    const i2 = t2.indexOf(o2);
-    if (i2 >= 0 && t2.indexOf(o2, i2 + 1) < 0) return { text: t2.slice(0, i2) + newText + t2.slice(i2 + o2.length) };
-    return { error: "old_text was not found in the file. Read the file again and copy the exact text." };
+  if (first >= 0) {
+    if (text.indexOf(oldText, first + 1) >= 0) return { error: "old_text appears more than once. Include more surrounding lines." };
+    return { text: text.slice(0, first) + newText + text.slice(first + oldText.length) };
   }
-  if (text.indexOf(oldText, first + 1) >= 0) return { error: "old_text appears more than once. Include more surrounding lines." };
-  return { text: text.slice(0, first) + newText + text.slice(first + oldText.length) };
+  // Small models copy text imperfectly: try looser matches, one level at a time, and accept only a unique match.
+  const crlf = text.includes("\r\n");
+  const t = text.replace(/\r\n/g, "\n");
+  let o = oldText.replace(/\r\n/g, "\n");
+  let n = newText.replace(/\r\n/g, "\n");
+  // Line numbers copied from read_file output ("  12  code").
+  const numbered = /^\s*\d+ {2}/;
+  const oLines0 = o.split("\n");
+  if (oLines0.length > 0 && oLines0.filter((l) => l.trim()).every((l) => numbered.test(l))) {
+    o = oLines0.map((l) => l.replace(numbered, "")).join("\n");
+    if (n.split("\n").filter((l) => l.trim()).every((l) => numbered.test(l))) n = n.split("\n").map((l) => l.replace(numbered, "")).join("\n");
+  }
+  const back = (s: string) => (crlf ? s.replace(/\n/g, "\r\n") : s);
+  const i2 = t.indexOf(o);
+  if (i2 >= 0) {
+    if (t.indexOf(o, i2 + 1) >= 0) return { error: "old_text appears more than once. Include more surrounding lines." };
+    return { text: back(t.slice(0, i2) + n + t.slice(i2 + o.length)), note: "matched after normalizing line endings/line numbers" };
+  }
+  const fileLines = t.split("\n");
+  const oldLines = o.replace(/^\n+|\n+$/g, "").split("\n");
+  const levels: { name: string; norm: (l: string) => string; skipBlank: boolean }[] = [
+    { name: "ignoring trailing spaces", norm: (l) => l.trimEnd(), skipBlank: false },
+    { name: "ignoring indentation", norm: (l) => l.trim(), skipBlank: false },
+    { name: "ignoring indentation, spacing and blank lines", norm: (l) => l.trim().replace(/\s+/g, " "), skipBlank: true },
+  ];
+  for (const lv of levels) {
+    const want = oldLines.map(lv.norm).filter((l) => !lv.skipBlank || l);
+    if (!want.length) break;
+    const matches: [number, number][] = [];
+    for (let s = 0; s < fileLines.length; s++) {
+      if (lv.norm(fileLines[s]) !== want[0]) continue;
+      let k = 0;
+      let e = s;
+      for (; e < fileLines.length && k < want.length; e++) {
+        const l = lv.norm(fileLines[e]);
+        if (lv.skipBlank && !l) continue;
+        if (l !== want[k]) break;
+        k++;
+      }
+      if (k === want.length) matches.push([s, e]);
+    }
+    if (matches.length > 1) return { error: `old_text matches ${matches.length} places (${lv.name}). Include more surrounding lines.` };
+    if (matches.length === 1) {
+      const [s, e] = matches[0];
+      // Keep the file's indentation: shift new_text by the difference between the file and old_text.
+      const fileIndent = fileLines[s].match(/^\s*/)![0];
+      const oldIndent = (oldLines.find((l) => l.trim()) ?? "").match(/^\s*/)![0];
+      let repl = n.replace(/^\n+|\n+$/g, "").split("\n");
+      if (fileIndent !== oldIndent) {
+        repl = repl.map((l) => {
+          if (!l.trim()) return l;
+          const rest = l.startsWith(oldIndent) ? l.slice(oldIndent.length) : l.trimStart();
+          return fileIndent + rest;
+        });
+      }
+      const out = [...fileLines.slice(0, s), ...(n.trim() ? repl : []), ...fileLines.slice(e)].join("\n");
+      return { text: back(out), note: `matched ${lv.name} (lines ${s + 1}-${e})` };
+    }
+  }
+  return { error: "old_text was not found in the file." + closestHint(fileLines, oldLines) };
+}
+
+/** The file lines most similar to old_text, so the model can copy them exactly next time. */
+function closestHint(fileLines: string[], oldLines: string[]): string {
+  const want = oldLines.map((l) => l.trim()).filter(Boolean);
+  if (!want.length || !fileLines.length) return "";
+  const words = (l: string) => new Set(l.match(/[A-Za-z_][A-Za-z0-9_]*|\d+/g) ?? []);
+  const w0 = words(want.join(" "));
+  let best = { score: 0, start: 0 };
+  const span = Math.max(1, oldLines.length);
+  for (let s = 0; s < fileLines.length; s++) {
+    const w = words(fileLines.slice(s, s + span).join(" "));
+    let inter = 0;
+    for (const x of w0) if (w.has(x)) inter++;
+    const score = inter / (w0.size + w.size - inter || 1);
+    if (score > best.score) best = { score, start: s };
+  }
+  if (best.score < 0.3) return " Read the file again (read_file with a line range) and copy the exact text.";
+  const a = best.start;
+  const b = Math.min(fileLines.length, a + span);
+  const body = fileLines.slice(a, b).map((l, i) => `${String(a + i + 1).padStart(4)}  ${l}`).join("\n");
+  return ` The closest text is at lines ${a + 1}-${b}:\n${body.slice(0, 1500)}\nCopy old_text exactly from these lines (without the line numbers)${fileLines.length <= 150 ? ", or rewrite the whole file with write_file" : ""}.`;
 }
 
 /** Shortens old tool outputs so a long run fits the model's context. Keeps the last `keep` tool results whole. */
@@ -384,9 +460,64 @@ export function textToolsPrompt(tools: ToolSpec[]): string {
     "TOOLS. To use a tool, reply with only this JSON in a ```json block, then stop and wait for the result:",
     '```json\n{"name": "<tool name>", "parameters": {<arguments>}}\n```',
     "One tool call per reply. When the task is done, reply with plain text (no JSON).",
+    ...(tools.some((x) => x.name === "edit_file")
+      ? ["To change part of a file you may also write the file path on its own line, then:\n<<<<<<< SEARCH\n(exact existing lines)\n=======\n(new lines)\n>>>>>>> REPLACE"]
+      : []),
     "Available tools:",
     list,
   ].join("\n");
+}
+
+/**
+ * Edits written as Aider-style SEARCH/REPLACE blocks (many coder models are trained on this format):
+ *
+ *   path/to/file.c
+ *   ```c
+ *   <<<<<<< SEARCH
+ *   old lines
+ *   =======
+ *   new lines
+ *   >>>>>>> REPLACE
+ *   ```
+ * Each block becomes an edit_file call (an empty SEARCH becomes write_file). The path is the closest
+ * line above the block that looks like a file path. Returns the calls and the text without the blocks.
+ */
+export function extractSearchReplace(text: string): { calls: { name: string; args: Record<string, unknown> }[]; rest: string } {
+  const calls: { name: string; args: Record<string, unknown> }[] = [];
+  const lines = text.replace(/\r\n/g, "\n").split("\n");
+  const keep: string[] = [];
+  const isPath = (l: string) => {
+    const s = l.trim().replace(/^[#*`>\s]+|[*`:\s]+$/g, "");
+    return s.length > 0 && s.length < 200 && !/\s/.test(s) && /[./\\]/.test(s) && !/^<{3,}|^={3,}|^>{3,}/.test(s) && !s.startsWith("```") ? s : "";
+  };
+  let lastPath = "";
+  for (let i = 0; i < lines.length; i++) {
+    if (!/^\s*<{5,9} ?SEARCH\s*$/.test(lines[i])) {
+      const p = isPath(lines[i]);
+      if (p) lastPath = p;
+      keep.push(lines[i]);
+      continue;
+    }
+    let j = i + 1;
+    const search: string[] = [];
+    while (j < lines.length && !/^\s*={5,9}\s*$/.test(lines[j])) search.push(lines[j++]);
+    const replace: string[] = [];
+    j++;
+    while (j < lines.length && !/^\s*>{5,9} ?REPLACE\s*$/.test(lines[j])) replace.push(lines[j++]);
+    if (j >= lines.length) {
+      keep.push(lines[i]);
+      continue; // unfinished block: leave the text alone
+    }
+    // Drop the opening fence and path line(s) we already passed from the kept text.
+    while (keep.length && (/^\s*```/.test(keep[keep.length - 1]) || (isPath(keep[keep.length - 1]) && isPath(keep[keep.length - 1]) === lastPath))) keep.pop();
+    if (lastPath) {
+      const oldText = search.join("\n");
+      calls.push(oldText.trim() ? { name: "edit_file", args: { path: lastPath, old_text: oldText, new_text: replace.join("\n") } } : { name: "write_file", args: { path: lastPath, content: replace.join("\n") + "\n" } });
+    }
+    i = j;
+    if (i + 1 < lines.length && /^\s*```\s*$/.test(lines[i + 1])) i++;
+  }
+  return { calls, rest: keep.join("\n").trim() };
 }
 
 /** History for a model that uses text tools: tool calls become JSON text, tool results become user messages. */
@@ -419,4 +550,38 @@ export function bestPathMatch(wanted: string, candidates: string[]): { match?: s
   if (!scored.length) return { options: [] };
   const top = scored.filter((x) => x.s === scored[0].s);
   return { match: top.length === 1 ? top[0].c : undefined, options: scored.slice(0, 5).map((x) => x.c) };
+}
+
+/** The agent's system prompt (shared by the extension and the eval harness). */
+export function agentSystemPrompt(root: string, platform: string, lang: string, plan: boolean, local: boolean, maxSteps: number): string {
+  const planRules = plan
+    ? [
+        "Plan mode: look at the project (list_dir, read_file, search_text, repo_map) but change nothing.",
+        "Reply with a numbered implementation plan: files to create or change, what changes in each, commands to run, and how to verify. The user approves the plan before anything is done.",
+      ]
+    : ["For work with several steps, keep a short task list with todo_write."];
+  const common = [
+    "You are the coding agent of AI Router, working inside VS Code on the user's project.",
+    `Project root: ${root}. OS: ${platform}. Shell commands run in the project root.`,
+    "Use the tools to look at and change the project yourself; do not print code for the user to copy or ask the user to run commands you can run.",
+    "Keep commands non-interactive. Delete files or push to git only when the user asked.",
+    "Done means: the change builds and the relevant tests pass (use the build/test commands from AGENTS.md when it has them). Run that check once when the changes are complete, not after every edit; if it fails, fix and run it again.",
+    "Finish with a short summary of what you changed and how to check it.",
+  ];
+  const localRules = [
+    `Your context window is small and each step is slow on this machine; you have at most ${maxSteps} tool steps.`,
+    "How to work:",
+    "1. Find the place: repo_map, semantic_search (behaviour, documents) or search_text (exact names). Do not read the whole project.",
+    "2. Read only the lines you need (read_file with start_line/end_line, or file_outline).",
+    "3. Change one file at a time: edit_file for small changes (old_text copied exactly from the file, without line numbers), write_file for new files or to rewrite a small file.",
+    "4. When all changes are made, run the build or tests once.",
+    "5. Reply with the summary.",
+    "Old tool outputs are removed after a few steps: keep important facts in todo_write notes. Keep command output short (| head -50, -q).",
+  ];
+  return [
+    ...planRules,
+    ...common,
+    ...(local ? localRules : [`You have at most ${maxSteps} tool steps.`]),
+    lang === "vi" ? "Write your replies in Vietnamese." : "Write your replies in English.",
+  ].join("\n");
 }

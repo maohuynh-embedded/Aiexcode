@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.14.5
+- Reliable edits: `edit_file` matches text copied imperfectly (trailing spaces, indentation, line numbers from `read_file`, blank lines), re-indents the new text to the file, and only accepts a unique match; on a miss it shows the closest lines and suggests `write_file` for small files.
+- Aider-style SEARCH/REPLACE blocks in a model's answer are applied as edits (an empty SEARCH creates the file).
+- Eval harness (`npm run eval`): 23 tasks on C, Python and JavaScript fixtures with hidden tests, run against real Ollama models with the extension's own prompt and tools; reports success, steps, minutes, tool errors and edit statistics. `--selftest` validates the tasks.
+- 12 new test skills: googletest, unity-cmock-ceedling, cpputest, catch2, pytest-testing, jest-vitest, junit-mockito, dotnet-xunit-nunit, vectorcast, tessy, ldra-parasoft, unit-test-tool-selection (which tool to use and how concepts map between them).
+
 ## 0.14.4
 - Agent prompts follow current agent-design lessons: no emphasis words; a short prompt for Claude (goal, rules, done criteria) and five explicit steps for small local models; "done" = build and relevant tests pass, checked once at the end instead of after every edit.
 - The agent is told its step budget, and after each step how many steps and minutes are used; near the limit it is asked to finish and summarize.

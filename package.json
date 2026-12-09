@@ -2,7 +2,7 @@
   "name": "local-ai-router",
   "displayName": "%displayName%",
   "description": "%description%",
-  "version": "0.14.4",
+  "version": "0.14.5",
   "publisher": "maohuynh",
   "license": "MIT",
   "icon": "media/icon.png",
@@ -630,7 +630,11 @@
         },
         "localAiRouter.agent.toolMode": {
           "type": "string",
-          "enum": ["auto", "native", "text"],
+          "enum": [
+            "auto",
+            "native",
+            "text"
+          ],
           "default": "auto",
           "description": "%config.agent.toolMode%"
         },
@@ -825,7 +829,8 @@
     "typecheck": "tsc --noEmit",
     "package": "npm run build && vsce package --no-dependencies -o release/vsix/",
     "test": "esbuild test/core.test.ts --bundle --platform=node --format=cjs --outfile=out/core.test.js --log-level=error && node --test out/core.test.js",
-    "publish": "npm run build && vsce publish --no-dependencies"
+    "publish": "npm run build && vsce publish --no-dependencies",
+    "eval": "esbuild eval/run.ts --bundle --platform=node --format=cjs --outfile=out/eval.js --log-level=error && node out/eval.js"
   },
   "devDependencies": {
     "@types/node": "^20.0.0",

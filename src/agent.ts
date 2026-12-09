@@ -4,7 +4,7 @@ import * as vscode from "vscode";
 import { previewDiff, resolveWorkspacePath, writeFileWithDiff } from "./apply";
 import { answerLang, AnswerSink, AssistantDeps, checkBudget, prices } from "./assistant";
 import {
-  bestPathMatch, checkArgs, clip, describeCall, extractTextToolCalls, textToolsPrompt, toTextToolHistory, maskObservations, needsApproval, parseTodos, Permission, replaceOnce, Todo, toolsFor, trimHistory,
+  bestPathMatch, checkArgs, clip, describeCall, agentSystemPrompt, extractTextToolCalls, extractSearchReplace, textToolsPrompt, toTextToolHistory, maskObservations, needsApproval, parseTodos, Permission, replaceOnce, Todo, toolsFor, trimHistory,
 } from "./agentCore";
 import { t } from "./i18n";
 import { formatHits } from "./ragCore";
@@ -69,39 +69,6 @@ export function pickAgentLocal(cands: LocalCandidate[]): LocalCandidate | undefi
  * Agent system prompt. Claude gets a short prompt (goal, rules, done criteria) and decides how to work;
  * small local models also get a few explicit steps. No emphasis words: they cost tokens and do not help.
  */
-function systemPrompt(root: string, lang: string, plan: boolean, local: boolean, maxSteps: number): string {
-  const planRules = plan
-    ? [
-        "Plan mode: look at the project (list_dir, read_file, search_text, repo_map) but change nothing.",
-        "Reply with a numbered implementation plan: files to create or change, what changes in each, commands to run, and how to verify. The user approves the plan before anything is done.",
-      ]
-    : ["For work with several steps, keep a short task list with todo_write."];
-  const common = [
-    "You are the coding agent of AI Router, working inside VS Code on the user's project.",
-    `Project root: ${root}. OS: ${os.platform()}. Shell commands run in the project root.`,
-    "Use the tools to look at and change the project yourself; do not print code for the user to copy or ask the user to run commands you can run.",
-    "Keep commands non-interactive. Delete files or push to git only when the user asked.",
-    "Done means: the change builds and the relevant tests pass (use the build/test commands from AGENTS.md when it has them). Run that check once when the changes are complete, not after every edit; if it fails, fix and run it again.",
-    "Finish with a short summary of what you changed and how to check it.",
-  ];
-  const localRules = [
-    `Your context window is small and each step is slow on this machine; you have at most ${maxSteps} tool steps.`,
-    "How to work:",
-    "1. Find the place: repo_map, semantic_search (behaviour, documents) or search_text (exact names). Do not read the whole project.",
-    "2. Read only the lines you need (read_file with start_line/end_line, or file_outline).",
-    "3. Change one file at a time: edit_file for small changes (old_text copied exactly from the file), write_file for new files.",
-    "4. When all changes are made, run the build or tests once.",
-    "5. Reply with the summary.",
-    "Old tool outputs are removed after a few steps: keep important facts in todo_write notes. Keep command output short (| head -50, -q).",
-  ];
-  return [
-    ...planRules,
-    ...common,
-    ...(local ? localRules : [`You have at most ${maxSteps} tool steps.`]),
-    lang === "vi" ? "Write your replies in Vietnamese." : "Write your replies in English.",
-  ].join("\n");
-}
-
 const dec = new TextDecoder();
 
 /** Outline from the language server's document symbols, or undefined when none answers in time. */
@@ -191,7 +158,7 @@ export async function runAgent(deps: AssistantDeps, sink: AnswerSink, ui: AgentU
   const agentSkills = budgetSkill && !req.skills.includes(budgetSkill) ? [budgetSkill, ...req.skills] : req.skills;
   const skills = renderSkills(agentSkills, cfg().get<number>(online ? "skills.maxTokensOnline" : "skills.maxTokensLocal", online ? 6000 : 2500), { canReadMore: true });
   const plan = req.permission === "plan";
-  const system = systemPrompt(root.uri.fsPath, answerLang(), plan, !online, cfg().get<number>("agent.maxSteps", 25)) + (skills ? `\n\n${skills}` : "");
+  const system = agentSystemPrompt(root.uri.fsPath, os.platform(), answerLang(), plan, !online, cfg().get<number>("agent.maxSteps", 25)) + (skills ? `\n\n${skills}` : "");
   const mcpTools = deps.mcp ? await deps.mcp.tools(req.permission === "plan", (m) => sink.status(m)) : [];
   const tools = [...toolsFor(req.permission), ...mcpTools];
   // "auto": native tool calls, and tool calls written as text are read too; "text": tools described in the prompt.
@@ -386,7 +353,7 @@ export async function runAgent(deps: AssistantDeps, sink: AnswerSink, ui: AgentU
         await ui.remember(uri);
         const ok = await writeFileWithDiff(uri, r.text, false);
         if (ok) changed++;
-        return { ok, out: ok ? `Edited ${relOf(uri)}` : "Edit failed" };
+        return { ok, out: ok ? `Edited ${relOf(uri)}${r.note ? ` (${r.note})` : ""}` : "Edit failed" };
       }
       case "run_command": {
         const r = await deps.shell.run(callId, String(args.command), root.uri.fsPath, {
@@ -489,9 +456,10 @@ export async function runAgent(deps: AssistantDeps, sink: AnswerSink, ui: AgentU
         return finalText;
       }
       // Small local models sometimes write the tool call as JSON text instead of a real tool call.
-      if (!online && toolMode !== "native" && !res.toolCalls.length && res.text.includes("{")) {
+      if (!online && toolMode !== "native" && !res.toolCalls.length && /[{]|<<<<<<< ?SEARCH/.test(res.text)) {
         const names = new Set(tools.map((x) => x.name));
-        const found = extractTextToolCalls(stripThinking(res.text), names);
+        let found = extractTextToolCalls(stripThinking(res.text), names);
+        if (!found.calls.length && names.has("edit_file")) found = extractSearchReplace(stripThinking(res.text));
         if (found.calls.length) {
           deps.log.appendLine(`agent: ${found.calls.length} tool call(s) found in the text of ${model}`);
           res = { ...res, text: found.rest, toolCalls: found.calls.map((c) => ({ id: newCallId(), name: c.name, args: c.args })), stop: "tools" };

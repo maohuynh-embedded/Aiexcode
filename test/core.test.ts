@@ -437,7 +437,7 @@ test("apply: knows shell blocks, trees and the file a block is for", () => {
   assert.equal(b[4].path, undefined);
 });
 
-import { checkArgs, clip, isRiskyCommand, needsApproval, replaceOnce, trimHistory, TOOLS } from "../src/agentCore";
+import { checkArgs, clip, extractSearchReplace, isRiskyCommand, needsApproval, replaceOnce, trimHistory, TOOLS } from "../src/agentCore";
 
 let toolBody: any;
 serve(31440, async (req, res) => {
@@ -920,4 +920,63 @@ test("audit: boosters, verify loops, sub-agents, long procedures, size, descript
   // Code blocks are ignored; clean text gives no findings.
   assert.equal(auditFile({ path: "AGENTS.md", kind: "rules", text: "Done when tests pass.\n```\nIMPORTANT_CONST = 1\n```\n" }).length, 0);
   assert.ok(auditReport([{ path: "a.md", kind: "rules", text: "NEVER do X" }]).includes("booster"));
+});
+
+test("replaceOnce: fuzzy matching levels", () => {
+  const file = "int main(void)\n{\n    int x = 1;   \n    return x;\n}\n";
+  // trailing spaces differ
+  let r = replaceOnce(file, "    int x = 1;\n    return x;", "    int x = 2;\n    return x;");
+  assert.equal(r.text, "int main(void)\n{\n    int x = 2;\n    return x;\n}\n");
+  assert.match(r.note!, /trailing/);
+  // indentation lost by the model: new text gets the file's indentation
+  r = replaceOnce(file, "int x = 1;\nreturn x;", "int x = 3;\nreturn x + 1;");
+  assert.equal(r.text, "int main(void)\n{\n    int x = 3;\n    return x + 1;\n}\n");
+  // line numbers copied from read_file
+  r = replaceOnce(file, "   4      return x;", "   4      return 0;");
+  assert.equal(r.text, "int main(void)\n{\n    int x = 1;   \n    return 0;\n}\n");
+  // spacing and blank lines
+  r = replaceOnce("a  =  1;\n\nb = 2;\n", "a = 1;\nb = 2;", "c = 3;");
+  assert.equal(r.text, "c = 3;\n");
+  // CRLF file keeps CRLF
+  r = replaceOnce("x\r\n  y \r\nz", "y", "w");
+  assert.equal(r.text, "x\r\n  w \r\nz");
+  r = replaceOnce("a\r\n  b\r\nc", "b\nc", "d");
+  assert.equal(r.text, "a\r\n  d");
+  // ambiguous loose match is refused
+  assert.match(replaceOnce("  f();\n\tf();\n", "f();\n", "g();").error!, /2 places|more than once/);
+  // not found: closest lines are shown
+  const miss = replaceOnce(file, "int y = 1;\nreturn y;", "z");
+  assert.match(miss.error!, /closest text is at lines 3-4/);
+  assert.match(miss.error!, /write_file/);
+});
+
+test("extractSearchReplace: Aider-style blocks", () => {
+  const reply = [
+    "I'll fix the bug.",
+    "",
+    "src/main.c",
+    "```c",
+    "<<<<<<< SEARCH",
+    "    return x;",
+    "=======",
+    "    return x + 1;",
+    ">>>>>>> REPLACE",
+    "```",
+    "",
+    "**src/new.h**",
+    "```",
+    "<<<<<<< SEARCH",
+    "=======",
+    "#pragma once",
+    ">>>>>>> REPLACE",
+    "```",
+    "Done.",
+  ].join("\n");
+  const r = extractSearchReplace(reply);
+  assert.deepEqual(r.calls, [
+    { name: "edit_file", args: { path: "src/main.c", old_text: "    return x;", new_text: "    return x + 1;" } },
+    { name: "write_file", args: { path: "src/new.h", content: "#pragma once\n" } },
+  ]);
+  assert.equal(r.rest, "I'll fix the bug.\n\n\nDone.");
+  assert.equal(extractSearchReplace("<<<<<<< SEARCH\nx\n=======\n").calls.length, 0);
 });
