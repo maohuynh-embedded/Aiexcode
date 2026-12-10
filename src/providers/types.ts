@@ -220,11 +220,38 @@ export async function fetchJson<T>(url: string, init: RequestInit = {}): Promise
 }
 
 /** Yields complete lines from a streamed HTTP body. */
-export async function* readLines(res: Response): AsyncGenerator<string> {
+/** How long a stream may stay silent: the first data may wait for a model to load; later gaps mean a stuck server. */
+export const STREAM_TIMEOUTS = { firstMs: 300_000, idleMs: 120_000 };
+
+/** Error for a local server that stopped sending data (retried once like a dropped connection). */
+export function silentServerError(seconds: number): Error {
+  const e = new ProviderError(`No data from the AI server for ${seconds} s. It may be stuck (e.g. Ollama "Stopping..."): restart it or try again.`);
+  (e as { code?: string }).code = "ETIMEDOUT";
+  return e;
+}
+
+export async function* readLines(res: Response, timeouts = STREAM_TIMEOUTS): AsyncGenerator<string> {
   if (!res.body) return;
   const decoder = new TextDecoder();
   let buffer = "";
-  for await (const chunk of res.body as unknown as AsyncIterable<Uint8Array>) {
+  const it = (res.body as unknown as AsyncIterable<Uint8Array>)[Symbol.asyncIterator]();
+  let first = true;
+  for (;;) {
+    const wait = first ? timeouts.firstMs : timeouts.idleMs;
+    let timer: NodeJS.Timeout | undefined;
+    const next = await Promise.race([
+      it.next(),
+      new Promise<"timeout">((r) => {
+        timer = setTimeout(() => r("timeout"), wait);
+      }),
+    ]).finally(() => clearTimeout(timer));
+    if (next === "timeout") {
+      void Promise.resolve(it.return?.()).catch(() => undefined);
+      throw silentServerError(Math.round(wait / 1000));
+    }
+    if (next.done) break;
+    first = false;
+    const chunk = next.value;
     buffer += decoder.decode(chunk, { stream: true });
     let nl: number;
     while ((nl = buffer.indexOf("\n")) >= 0) {

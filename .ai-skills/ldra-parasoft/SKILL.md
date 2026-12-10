@@ -1,6 +1,7 @@
 ---
 name: ldra-parasoft
 description: LDRA tool suite (Testbed, TBrun, TBvision) and Parasoft C/C++test for safety-critical C/C++: static analysis MISRA/CERT, unit tests with harness and stubs, coverage statement/branch/MC/DC including on target, requirements traceability, CI command line and reports for ISO 26262/DO-178C/IEC 62304; dùng LDRA, Parasoft
+requires: [ldra, parasoft, tbrun, cpptest]
 languages: [c, cpp]
 globs: ["**/*.c", "**/*.cpp", "**/*.h"]
 ---

@@ -17,6 +17,8 @@ export interface Skill {
   /** Scope (front matter `languages`, `globs`, `applyTo`, `paths`): VS Code language ids and file globs. */
   languages?: string[];
   globs?: string[];
+  /** Front matter `requires`: picked automatically only when the question or the project names one of these (e.g. a commercial tool). */
+  requires?: string[];
 }
 
 /** Files that hold rules for the whole project rather than one skill. */
@@ -106,8 +108,10 @@ export function parseSkill(path: string, text: string): Skill | undefined {
   const name = meta.name || (isSkillMd ? parentName(path) : stem(file));
   const languages = parseList(meta.languages ?? meta.language ?? meta.langs).map(normLang);
   const globs = parseList(meta.globs ?? meta.applyto ?? meta.paths ?? meta.files).filter((g) => g !== "**" && g !== "**/*");
+  const requires = parseList(meta.requires).map((x) => slug(x));
   return {
     ...(languages.length ? { languages } : {}),
+    ...(requires.length ? { requires } : {}),
     ...(globs.length ? { globs } : {}),
     name: slug(name),
     description: meta.description || firstLine(body),
@@ -207,9 +211,16 @@ const STOP = new Set(
   "the and for with that this from into when what how are you your use using code file files skill skills cho cua cac nhung mot nay khi lam viec trong voi duoc khong toi ban hay can la va de".split(" "),
 );
 export function words(text: string): string[] {
-  // No length cap here: long descriptions must match on all their words.
-  return slug(text.replace(/[_./]/g, " "), 100_000)
+  // Abbreviations engineers type: UT / IT / ST (unit, integration, system test), Vietnamese "kiểm thử".
+  const expanded = text
+    .replace(/\bUTs?\b/g, " unit test ")
+    .replace(/\bITs?\b/g, " integration test ")
+    .replace(/\bSTs?\b/g, " system test ")
+    .replace(/ki[eể]m th[uử]/gi, " test ");
+  // No length cap here: long descriptions must match on all their words. Plural "s" is dropped (tests → test).
+  return slug(expanded.replace(/[_./]/g, " "), 100_000)
     .split("-")
+    .map((w) => (w.length > 4 && w.endsWith("s") && !w.endsWith("ss") ? w.slice(0, -1) : w))
     .filter((w) => w.length > 2 && !STOP.has(w));
 }
 
@@ -244,6 +255,8 @@ export function selectSkills(
     files?: string[];
     /** Similarity (0..1) of each skill's description to the question, by skill path (embeddings). */
     semantic?: Map<string, number>;
+    /** Tools found in the project (see projectToolsFrom): skills for them get a bonus, `requires` is met. */
+    tools?: string[];
   } = {},
 ): { selected: Skill[]; mentioned: string[] } {
   const byName = new Map(skills.map((s) => [s.name, s]));
@@ -255,9 +268,11 @@ export function selectSkills(
   if (opts.auto !== false && !mentioned.length) {
     // The language is no longer a keyword of the question: scope filters by language instead.
     const q = new Set(words(question));
+    const tools = new Set((opts.tools ?? []).map((x) => slug(x)));
     const ctx = { languages: opts.languages ?? (opts.language ? contextLanguages(opts.language, []) : []), files: opts.files ?? [] };
     const scored = skills
       .filter((s) => !s.always && !chosen.has(s.path) && skillInScope(s, ctx))
+      .filter((s) => !s.requires?.length || s.requires.some((r) => q.has(r) || tools.has(r)))
       .map((s) => {
         const nameWords = words(s.name);
         const descWords = new Set(words(s.description));
@@ -265,6 +280,8 @@ export function selectSkills(
         for (const w of nameWords) if (q.has(w)) score += 2;
         for (const w of descWords) if (q.has(w)) score += 1;
         const keyword = score;
+        // The project's own test/build tool: its skill wins over other tools for the same kind of work.
+        if (keyword > 0 && [...words(s.name), ...(s.requires ?? [])].some((w) => tools.has(w))) score += 3;
         // A skill made for this language wins over a general one with the same score.
         if (keyword > 0 && (s.languages?.length || s.globs?.length)) score += 1;
         const sim = opts.semantic?.get(s.path);
@@ -315,4 +332,24 @@ export function renderSkills(selected: Skill[], maxTokens: number, opts: { canRe
     "the user's own message wins if they disagree.\n\n" +
     parts.join("\n\n")
   );
+}
+
+/** Test and build tools a project uses, from its file names and a few file contents (CMakeLists, package.json...). */
+export function projectToolsFrom(paths: string[], contents: Record<string, string> = {}): string[] {
+  const out = new Set<string>();
+  const has = (re: RegExp) => paths.some((p) => re.test(p));
+  const text = Object.values(contents).join("\n");
+  if (has(/(^|\/)project\.yml$/) || /ceedling/i.test(text)) out.add("ceedling").add("unity");
+  if (/gtest|googletest|GTest::/i.test(text)) out.add("googletest").add("gtest");
+  if (/catch2/i.test(text)) out.add("catch2");
+  if (/cpputest/i.test(text) || has(/AllTests\.cpp$/)) out.add("cpputest");
+  if (/"vitest"/.test(text)) out.add("vitest");
+  if (/"jest"/.test(text)) out.add("jest");
+  if (/pytest/i.test(text) || has(/(^|\/)(conftest\.py|pytest\.ini)$/)) out.add("pytest");
+  if (has(/\.tst$/) || has(/(^|\/)vectorcast\b/i) || /vectorcast|clicast/i.test(text)) out.add("vectorcast");
+  if (has(/(^|\/)cantata\b/i) || /cantata/i.test(text)) out.add("cantata");
+  if (has(/\.tmb$/) || /\btessy\b/i.test(text)) out.add("tessy");
+  if (/\bldra\b|tbrun/i.test(text)) out.add("ldra");
+  if (/parasoft|cpptest/i.test(text)) out.add("parasoft");
+  return [...out];
 }

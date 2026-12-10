@@ -46,6 +46,10 @@ export interface AgentRequest {
   privateFiles?: boolean;
   /** Filled with one line per tool call ("✓ Read src/a.ts"), so the chat history keeps what was done. */
   workLog?: string[];
+  /** Messages of the previous agent run to go on from ("continue"), instead of the chat history. */
+  resume?: AgentMessage[];
+  /** Gets a reader of this run's messages, for a later "continue". */
+  keepMessages?: (read: () => AgentMessage[]) => void;
 }
 
 function cfg() {
@@ -178,9 +182,11 @@ export async function runAgent(deps: AssistantDeps, sink: AnswerSink, ui: AgentU
   if (online && findSecrets(user).length) user = redactSecrets(user);
   let messages: AgentMessage[] = [
     { role: "system", content: system },
-    ...req.history,
+    // "Continue" after a run: the previous run's own messages (tool calls and results), not just its summary.
+    ...(req.resume?.length ? req.resume.filter((m) => m.role !== "system") : req.history),
     { role: "user", content: user, ...(req.images?.length ? { images: req.images } : {}) },
   ];
+  req.keepMessages?.(() => messages);
 
   const signal = sink.begin({ location: online ? "online" : "local", model, reason, skills: agentSkills.map((s) => s.name) });
   const ctxTokens = online ? 180_000 : Math.min(local?.profile.contextLength ?? 16384, cfg().get<number>("agent.localContextTokens", 32768));
@@ -408,6 +414,8 @@ export async function runAgent(deps: AssistantDeps, sink: AnswerSink, ui: AgentU
   try {
     let nudges = 0;
     let noThinkNext = false;
+    let noThinkRun = false;
+    let carry: string | undefined;
     for (let step = 1; step <= maxSteps; step++) {
       if (signal.aborted) break;
       // Room for the answer (8k) and the tool list; ~3 chars per token for code.
@@ -426,7 +434,7 @@ export async function runAgent(deps: AssistantDeps, sink: AnswerSink, ui: AgentU
           signal,
           onToken: (s) => sink.append(s),
           onThinking: sink.thinking ? (s) => sink.thinking!(s) : undefined,
-          think: noThinkNext ? false : online || cfg().get<boolean>("agent.showThinking", true) ? (online ? true : local?.profile.thinking) : false,
+          think: noThinkNext || noThinkRun ? false : online || cfg().get<boolean>("agent.showThinking", true) ? (online ? true : local?.profile.thinking) : false,
           maxTokens: online ? 32000 : 8192,
           contextTokens: ctxTokens,
         });
@@ -466,7 +474,8 @@ export async function runAgent(deps: AssistantDeps, sink: AnswerSink, ui: AgentU
       totalOut += res.outputTokens ?? 0;
       if (online) await deps.usage.recordClaude(res.inputTokens ?? 0, res.outputTokens ?? 0, res.cachedInputTokens ?? 0);
       else await deps.usage.recordLocal(res.inputTokens ?? 0, res.outputTokens ?? 0);
-      if (res.text.trim()) finalText = res.text;
+      if (res.text.trim()) finalText = carry !== undefined ? `${carry}${res.text}` : res.text;
+      carry = undefined;
 
       if (res.stop === "refusal") {
         sink.fail(t("Claude declined this request."));
@@ -484,20 +493,27 @@ export async function runAgent(deps: AssistantDeps, sink: AnswerSink, ui: AgentU
         }
       }
       if (!res.toolCalls.length) {
-        // A local model that spent its output on thinking, answered with nothing, or printed the code instead of
-        // writing it: ask once or twice (without thinking) for the next step instead of ending.
-        const empty = !stripThinking(res.text).trim();
-        const nudge = online ? undefined : nudgeFor({ text: stripThinking(res.text), stop: res.stop }, { changed, nudges, stepsLeft: maxSteps - step, canWrite: !plan });
+        // A local model that spent its output on thinking, answered with nothing, was cut off, or printed the
+        // code instead of writing it: ask once or twice for the next step instead of ending.
+        const visible = stripThinking(res.text);
+        const nudge = online ? undefined : nudgeFor({ text: visible, stop: res.stop }, { changed, nudges, stepsLeft: maxSteps - step, canWrite: !plan });
         if (nudge) {
           nudges++;
           noThinkNext = true;
-          deps.log.appendLine(`agent: ${model} ended a step without a tool call (${res.stop}, ${res.outputTokens ?? "?"} output tokens); asking for the next step`);
+          // Output used up by thinking: leave thinking off for the rest of this run.
+          if (nudge.kind === "empty" && res.stop === "max_tokens") noThinkRun = true;
+          deps.log.appendLine(`agent: ${model} ended a step without a tool call (${nudge.kind}, stop ${res.stop}, ${res.outputTokens ?? "?"} output tokens); asking for the next step`);
           sink.status(t("The model stopped without acting. Asking it to continue..."));
-          if (!empty) messages.push({ role: "assistant", content: res.text });
-          messages.push({ role: "user", content: nudge });
+          if (nudge.kind === "cut") carry = finalText;
+          if (visible.trim()) messages.push({ role: "assistant", content: res.text });
+          messages.push({ role: "user", content: nudge.message });
           continue;
         }
-        if (empty && !finalText.trim()) sink.status(t("The model ended without an answer (output limit or empty reply). Try again, or turn off agent.showThinking for this model."));
+        if (!visible.trim() && !finalText.trim()) {
+          const msg = t("The model ended without an answer (output limit or empty reply). Try again, or turn off agent.showThinking for this model.");
+          sink.append(`\n\n_${msg}_`);
+          finalText = msg;
+        }
         break;
       }
       if (res.stop === "max_tokens") {

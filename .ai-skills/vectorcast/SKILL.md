@@ -1,6 +1,7 @@
 ---
 name: vectorcast
 description: VectorCAST/C++ (Vector) unit and integration testing for embedded C/C++: environments, units under test and stubbing (stub by function, stub all), test cases with inputs/expected values, user code, compound tests, coverage statement/branch/MC/DC, target execution, scripts .tst and clicast, regression and reports for ISO 26262/DO-178C; viết test VectorCAST
+requires: [vectorcast, clicast]
 languages: [c, cpp]
 globs: ["**/*.tst", "**/*.env", "**/*.vcm", "**/*.c", "**/*.cpp"]
 ---
