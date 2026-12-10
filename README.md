@@ -1,4 +1,4 @@
-# Local AI Router (preview 0.14.1)
+# Local AI Router (preview 0.14.7)
 
 **English** · Tiếng Việt: xem file `README.vi.md`
 
@@ -42,7 +42,7 @@ While you type, a local model proposes code as grey ghost text; press **Tab** to
 - Settings: `localAiRouter.inlineSuggest.*` (model, debounce, length, `debugLog`).
 
 ## Generating tests
-Select a function and run **AI Router: Generate tests** (also in the right-click menu). It uses the test framework already in your file.
+Select a function and run **AI Router: Generate tests** (also in the right-click menu). It uses the test framework already in your file, and asks for positive, negative and boundary cases and branch coverage (see the built-in **test-case-design** skill).
 
 ## Quick start
 - Select code (or nothing, to use the whole file), press **Ctrl+Shift+A** on macOS (Windows/Linux: Ctrl+Alt+A) and pick a task.
@@ -115,6 +115,9 @@ Local models have small context windows, so the agent works like Aider and SWE-a
 - **Wrong paths:** when a model shortens or mangles a path (`project/README.md` for `rust_project/project/README.md`, or an absolute path from another machine), the file with the same ending is used, or the agent gets a list of candidates.
 - **Big inputs:** Ollama's default context is only a few thousand tokens and cuts longer input silently. The context window now grows with the input (up to `local.maxContextTokens`, 32K by default, and the model's limit). Input that is still too big is read in parts: each part is filtered for what the question needs, then the model answers from the result (`local.splitLargeInput`).
 - **Edits that land:** `edit_file` accepts text copied imperfectly: trailing spaces, lost or changed indentation (the new text gets the file's indentation), line numbers copied from `read_file`, extra blank lines. Only a unique match is used. When nothing matches, the agent gets the closest lines with their numbers (and, for small files, the hint to rewrite the whole file). Aider-style `<<<<<<< SEARCH / ======= / >>>>>>> REPLACE` blocks under a file path are also applied, since many coder models are trained on that format.
+- **Recovering instead of stopping:** when a model spends its whole answer on thinking or replies with nothing, it is asked again without thinking (up to 2 times); a cut-off answer is continued; a model that prints code instead of saving it is asked to write the file; broken tool-call JSON (Ollama HTTP 500) switches to tools in the prompt. `write_file` refuses to damage a file (placeholders like "... existing code ...", thinking text, cutting a large file to a fraction).
+- **"Continue" goes on where the agent stopped:** typing "continue" / "tiếp tục" right after an agent run reuses that run's messages; later turns keep the steps done and the unfinished tasks, so the model does not redo them.
+- **No hangs:** a local server that stops sending data fails after 5 min without a first byte or 2 min of silence, with a clear message, and is retried once. Chat, agent and inline suggestions use fixed Ollama context sizes, so the model is not reloaded between requests.
 - **Repo map from the language server:** `repo_map` and `file_outline` use the language server's symbols when one answers (exact for C macros, Rust generics, nested types) and fall back to regexes.
 
 ## Agent prompts and /audit
@@ -148,7 +151,7 @@ AI Router also works inside VS Code's own Chat view (needs VS Code 1.104 or late
 
 ## Skills
 
-- **Skill pack:** this repository's `.ai-skills/` holds 67 short skills made for small local models (one per language: C, C++, Rust, Python, TypeScript/JavaScript, Go, Java/Kotlin, C#; Jira REST/MCP and report bot, FreeRTOS, Zephyr, J-Link, Cantata, coverage, test reports, integration tests, input chunking, building tools for agents; debugging, TDD, plans, review, embedded C, MISRA, RTOS, HardFault, CAN/UDS, ISO 26262, ISO/SAE 21434, ASPICE, AUTOSAR, requirements, 8D/FMEA, PDF, design and diagrams, authorized security testing, decoding, firmware analysis, Python/Bash/Batch tools, test automation, log analysis). Copy them to `~/.ai-router/skills/` to use them in every project. Sources and licenses: `.ai-skills/CREDITS.md`.
+- **Built-in skills:** 90 short skills made for small local models ship inside the extension (`skills.builtin`, on by default; a project or user skill with the same name wins). Languages (C, C++, Rust, Python, TypeScript/JavaScript, Go, Java/Kotlin, C#); test tools (GoogleTest, Unity/CMock/Ceedling, CppUTest, Catch2, pytest, Jest/Vitest, JUnit, xUnit/NUnit, Cantata, VectorCAST, TESSY, LDRA/Parasoft) and test case design (positive/negative, black-box/white-box, MC/DC); standards (ISO 26262, ISO 21448 SOTIF, ISO/SAE 21434, IEC 61508, ASPICE 4.0, MISRA C/C++, SEI CERT C, ISO 25010, AUTOSAR, CAN/UDS); workflow (git, pull requests, GitLab, V-model, Scrum, release versioning); embedded (RTOS, FreeRTOS, Zephyr, J-Link, HardFault), Jira, debugging, TDD, design, security testing, PDF, log analysis and more. Commercial test tool skills are only picked when asked for or used by the project (`requires`). The skills are summaries, not the normative text of a standard. Sources and licenses: `.ai-skills/CREDITS.md`.
 
 Copy the skills you already use with Claude, Codex/OpenAI or ChatGPT into a folder, and every AI here (local and Claude) reads them.
 
@@ -156,7 +159,7 @@ Copy the skills you already use with Claude, Codex/OpenAI or ChatGPT into a fold
 - **Formats:** a folder with `SKILL.md` (Claude / Codex skills, front matter `name` and `description`); `AGENTS.md`, `CLAUDE.md`, `.github/copilot-instructions.md`, `.cursorrules` (project rules, always used); ChatGPT custom GPT instructions pasted into a `.md` / `.txt` file (the first line is the description); JSON `{"name", "description", "instructions"}`.
 - **Use:** type `/` in the chat to pick a skill, e.g. `/commit-message`. Without `/name`, up to 2 skills whose name or description matches the question are added, by keywords and, with an embedding model installed (see RAG), by meaning (`skills.semanticSelect`). The answer shows which skills were used.
 - **Scope by language:** add `languages: [rust]` and/or `globs: ["**/*.rs", "**/Cargo.toml"]` to a skill's front matter (Copilot's `applyTo` and Cursor's `globs` are read too). Such a skill is only picked when the open file (or, for Markdown/no file, the project: `Cargo.toml`, `CMakeLists.txt`, `pyproject.toml`, `package.json`...) is in that language. `/name` always works.
-- **Learning:** the models are not retrained. The skill text is sent with each request (up to 1,500 tokens for local models, 6,000 for Claude, where it is cached). Edit a file and the next request uses the new version.
+- **Learning:** the models are not retrained. The skill text is sent with each request (up to 2,500 tokens for local models, 6,000 for Claude, where it is cached). Edit a file and the next request uses the new version.
 
 ## How the router picks an AI
 1. File matches `.aiignore` → **local only**, even if you asked for online.
@@ -211,7 +214,7 @@ UI strings live in `package.nls.json` / `package.nls.vi.json` (commands, setting
 ## Build and test
 ```
 npm install
-npm test          # 67 tests with simulated Ollama, LM Studio, Claude servers
+npm test          # 70 tests with simulated Ollama, LM Studio, Claude servers
 npm run package   # builds the .vsix
 ```
 
@@ -222,5 +225,7 @@ npm run eval -- --model qwen2.5-coder:7b --model llama3.1:8b      # needs Ollama
 npm run eval -- --model qwen2.5-coder:7b --tasks "c-*,py-low-stock" --repeat 3
 npm run eval -- --selftest                                         # checks the tasks with reference solutions
 ```
-It runs the same prompt, tools, text tool-call recovery, fuzzy edits and context masking as the extension, and writes `eval/results/eval-<time>.md` and `.json`: success rate, steps, minutes, tool errors, failed/fuzzy edits, tool calls found in text, SEARCH/REPLACE blocks and path fixes per model and task. Options: `--ctx 16384`, `--tool-mode auto|native|text`, `--timeout-min 10`, `--url`, `--keep` (keep the work folders).
+It runs the same prompt, tools, text tool-call recovery, fuzzy edits and context masking as the extension, and writes `eval/results/eval-<time>.md` and `.json`: success rate, steps, minutes, tool errors, failed/fuzzy edits, tool calls found in text, SEARCH/REPLACE blocks and path fixes per model and task. Options: `--ctx 16384`, `--tool-mode auto|native|text`, `--timeout-min 10`, `--url`, `--keep` (keep the work folders), `--think` (leave thinking on).
+
+Result on 0.14.7: gemma4:12b solved 20 of 23 tasks with no failed edit.
 Try it: open the folder in VS Code, run `npm run build`, press F5, pick "VS Code Extension Development".

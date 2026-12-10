@@ -1,4 +1,4 @@
-# Local AI Router (bản thử nghiệm 0.14.1)
+# Local AI Router (bản thử nghiệm 0.14.7)
 
 **Tiếng Việt** · English: see `README.md`
 
@@ -39,7 +39,7 @@ Khi bạn gõ, model local đề xuất code dạng chữ mờ; bấm **Tab** đ
 - Cài đặt: `localAiRouter.inlineSuggest.*` (model, độ trễ, độ dài, `debugLog`).
 
 ## Sinh test
-Bôi đen một hàm rồi chạy **AI Router: Sinh test** (có trong menu chuột phải). Dùng đúng framework test đang có trong file.
+Bôi đen một hàm rồi chạy **AI Router: Sinh test** (có trong menu chuột phải). Dùng đúng framework test đang có trong file, và yêu cầu đủ case dương, case âm, case biên và phủ mọi nhánh (xem skill có sẵn **test-case-design**).
 
 ## Cách dùng nhanh
 - Bôi đen code (hoặc để trống để dùng cả file), bấm **Ctrl+Shift+A** trên macOS (Windows/Linux: Ctrl+Alt+A), chọn tác vụ.
@@ -112,6 +112,9 @@ Model local có context nhỏ, nên agent làm giống Aider và SWE-agent:
 - **Đường dẫn sai:** khi model rút gọn hoặc làm hỏng đường dẫn (`project/README.md` thay cho `rust_project/project/README.md`, hay đường dẫn tuyệt đối của máy khác), extension dùng file có phần đuôi giống, hoặc đưa danh sách file gần đúng cho agent.
 - **Input lớn:** context mặc định của Ollama chỉ vài nghìn token và tự cắt phần dư. Giờ context tăng theo độ dài input (tối đa `local.maxContextTokens`, mặc định 32K, và giới hạn của model). Input vẫn quá lớn thì được đọc từng phần, giữ lại phần câu hỏi cần rồi mới trả lời (`local.splitLargeInput`).
 - **Sửa file trúng hơn:** `edit_file` chấp nhận đoạn text model chép không chuẩn: thừa khoảng trắng cuối dòng, mất hoặc sai thụt lề (text mới được thụt lề theo file), chép cả số dòng từ `read_file`, thừa dòng trống. Chỉ dùng khi khớp đúng một chỗ. Không khớp thì agent nhận lại các dòng gần giống nhất kèm số dòng (file nhỏ thì gợi ý viết lại cả file). Khối `<<<<<<< SEARCH / ======= / >>>>>>> REPLACE` kiểu Aider dưới tên file cũng được áp dụng, vì nhiều model code được huấn luyện theo định dạng này.
+- **Tự gỡ thay vì dừng:** khi model dùng hết câu trả lời để suy nghĩ hoặc trả về rỗng, nó được hỏi lại không bật suy nghĩ (tối đa 2 lần); câu trả lời bị cắt được viết tiếp; model in code ra thay vì lưu file thì được nhắc ghi file; JSON gọi tool hỏng (Ollama lỗi HTTP 500) thì chuyển sang mô tả tool trong prompt. `write_file` từ chối làm hỏng file (placeholder kiểu "... existing code ...", text suy nghĩ, cắt file lớn còn một phần nhỏ).
+- **"Tiếp tục" làm tiếp đúng chỗ dừng:** gõ "tiếp tục" / "continue" ngay sau một lượt agent sẽ dùng lại các tin nhắn của lượt đó; các lượt sau giữ lại bước đã làm và việc chưa xong, nên model không làm lại.
+- **Không còn treo:** server local ngừng gửi dữ liệu sẽ báo lỗi sau 5 phút không có byte đầu tiên hoặc 2 phút im lặng, kèm thông báo rõ ràng, và thử lại một lần. Chat, agent và gợi ý inline dùng kích thước context Ollama cố định, nên model không bị nạp lại giữa các yêu cầu.
 - **Repo map từ language server:** `repo_map` và `file_outline` dùng symbol của language server khi có (chính xác với macro C, generic Rust, kiểu lồng nhau), không có thì dùng regex.
 - **Gợi ý khi gõ giống Continue:** mỗi gợi ý kèm định nghĩa các hàm/kiểu dùng gần con trỏ, chữ ký các file được include/import và code tương tự trong file mở gần đây; dừng đúng chỗ kết thúc khối theo ngôn ngữ; gõ tiếp theo gợi ý thì dùng lại cache, không gọi model (đỡ GPU).
 - **Skill theo ngôn ngữ:** thêm `languages: [rust]` và/hoặc `globs: ["**/*.rs"]` vào front matter của skill (đọc cả `applyTo` của Copilot, `globs` của Cursor). Skill đó chỉ được chọn khi file đang mở (hoặc project, nếu đang ở file Markdown/không mở file) đúng ngôn ngữ. Có model embedding thì skill còn được chọn theo nghĩa. `/tên-skill` luôn dùng được.
@@ -147,14 +150,14 @@ AI Router cũng chạy trong khung Chat sẵn có của VS Code (cần VS Code 1
 
 ## Skill
 
-- **Bộ skill:** thư mục `.ai-skills/` của repo này có 47 skill ngắn viết cho model local nhỏ (debug, TDD, kế hoạch, review, C nhúng, MISRA, RTOS, HardFault, CAN/UDS, ISO 26262, ISO/SAE 21434, ASPICE, AUTOSAR, yêu cầu, 8D/FMEA, PDF, thiết kế và sơ đồ, kiểm thử bảo mật có phép, giải mã dữ liệu, phân tích firmware, tool Python/Bash/Batch, tự động hóa test, phân tích log). Chép vào `~/.ai-router/skills/` để dùng cho mọi project. Nguồn và license: `.ai-skills/CREDITS.md`.
+- **Skill có sẵn:** 90 skill ngắn viết cho model local nhỏ nằm sẵn trong extension (`skills.builtin`, bật mặc định; skill cùng tên trong project hoặc thư mục của bạn được ưu tiên). Ngôn ngữ (C, C++, Rust, Python, TypeScript/JavaScript, Go, Java/Kotlin, C#); tool test (GoogleTest, Unity/CMock/Ceedling, CppUTest, Catch2, pytest, Jest/Vitest, JUnit, xUnit/NUnit, Cantata, VectorCAST, TESSY, LDRA/Parasoft) và thiết kế test case (case âm/dương, hộp đen/hộp trắng, MC/DC); tiêu chuẩn (ISO 26262, ISO 21448 SOTIF, ISO/SAE 21434, IEC 61508, ASPICE 4.0, MISRA C/C++, SEI CERT C, ISO 25010, AUTOSAR, CAN/UDS); quy trình (git, pull request, GitLab, V-model, Scrum, đánh version); nhúng (RTOS, FreeRTOS, Zephyr, J-Link, HardFault), Jira, debug, TDD, thiết kế, kiểm thử bảo mật, PDF, phân tích log và nhiều skill khác. Skill của tool test thương mại chỉ được chọn khi bạn hỏi tới hoặc project đang dùng tool đó (`requires`). Skill là bản tóm tắt, không phải văn bản gốc của tiêu chuẩn. Nguồn và license: `.ai-skills/CREDITS.md`.
 
 Chép các skill bạn đang dùng với Claude, Codex/OpenAI hay ChatGPT vào một thư mục, mọi AI ở đây (local và Claude) đều đọc được.
 
 - **Đặt ở đâu:** thư mục riêng `~/.ai-router/skills` (lệnh "AI Router: Mở thư mục skill" sẽ tạo kèm ví dụ), trong project là `.ai-skills/`, `.claude/skills/`, `.agents/skills/`, và cả `~/.claude/skills`, `~/.codex/skills`.
 - **Định dạng:** thư mục có `SKILL.md` (skill của Claude / Codex, phần đầu có `name` và `description`); `AGENTS.md`, `CLAUDE.md`, `.github/copilot-instructions.md`, `.cursorrules` (quy tắc project, luôn dùng); hướng dẫn custom GPT của ChatGPT dán vào file `.md` / `.txt` (dòng đầu là mô tả); JSON `{"name", "description", "instructions"}`.
 - **Cách dùng:** gõ `/` trong chat để chọn skill, ví dụ `/commit-message`. Nếu không gọi `/tên`, tối đa 2 skill có tên hoặc mô tả khớp câu hỏi sẽ được thêm vào. Câu trả lời hiện các skill đã dùng.
-- **Về chuyện "học":** model không được huấn luyện lại. Nội dung skill được gửi kèm mỗi yêu cầu (tối đa 1.500 token cho model local, 6.000 cho Claude, có cache). Sửa file skill thì yêu cầu tiếp theo dùng bản mới.
+- **Về chuyện "học":** model không được huấn luyện lại. Nội dung skill được gửi kèm mỗi yêu cầu (tối đa 2.500 token cho model local, 6.000 cho Claude, có cache). Sửa file skill thì yêu cầu tiếp theo dùng bản mới.
 
 ## Bộ định tuyến chọn AI thế nào
 1. File khớp `.aiignore` → **chỉ local**, kể cả khi bạn chọn hỏi online.
@@ -206,7 +209,7 @@ Lệnh **AI Router: Tạo / mở file .aiignore** tạo file mẫu ở gốc wor
 ## Build và test
 ```
 npm install
-npm test          # 67 test với server giả lập Ollama, LM Studio, Claude
+npm test          # 70 test với server giả lập Ollama, LM Studio, Claude
 npm run package   # tạo file .vsix
 ```
 
@@ -218,4 +221,6 @@ npm run eval -- --model qwen2.5-coder:7b --tasks "c-*,py-low-stock" --repeat 3
 npm run eval -- --selftest                                         # kiểm tra task bằng lời giải mẫu
 ```
 Bộ đo dùng đúng prompt, tool, cách đọc lệnh gọi tool dạng chữ, sửa file so khớp mềm và cắt context như extension, rồi ghi `eval/results/eval-<thời gian>.md` và `.json`: tỉ lệ thành công, số bước, số phút, lỗi tool, lần sửa hỏng/so khớp mềm, lệnh tool đọc từ chữ, khối SEARCH/REPLACE và đường dẫn được sửa, theo từng model và task. Tùy chọn: `--ctx 16384`, `--tool-mode auto|native|text`, `--timeout-min 10`, `--url`, `--keep` (giữ thư mục làm việc).
+
+Kết quả trên 0.14.7: gemma4:12b làm đúng 20/23 task, không có lần sửa file nào thất bại.
 Chạy thử: mở thư mục trong VS Code, `npm run build`, bấm F5, chọn "VS Code Extension Development".

@@ -1,12 +1,12 @@
 # Changelog
 
-## Unreleased
+## 0.14.7
 - "tiếp tục" / "continue" right after an agent run goes on from that run's own messages (files read, command output), instead of starting over.
 - A local AI server that stops sending data (e.g. Ollama stuck in "Stopping...") no longer hangs the chat: after 5 min without a first byte or 2 min of silence the request fails with a clear message and is retried once.
 - Thinking stays off for the rest of an agent run once a model used its whole output on thinking; a cut-off answer is continued instead of replaced; the "no answer" message stays in the chat.
 - Chat and agent use the same Ollama context size per model, so switching between them does not reload the model.
 - Skill picking: "UT/IT/ST" and plurals are understood; the project's own test tool (GoogleTest, Ceedling, CppUTest, Catch2, pytest, Jest/Vitest...) is preferred; commercial tool skills (Cantata, VectorCAST, TESSY, LDRA/Parasoft) are picked only when asked for or used by the project (`requires`).
-- Skills ship inside the extension (84 skills; `skills.builtin`): no skill pack to unzip. A project or user skill with the same name wins.
+- Skills ship inside the extension (`skills.builtin`): no skill pack to unzip. A project or user skill with the same name wins.
 - New skills: pull-request-workflow, gitlab-workflow, v-model-development, scrum-agile, release-versioning.
 - "Continue" works after an agent run: the chat history keeps the steps the agent took and its unfinished tasks, also when the run ended without a summary; the agent is told not to redo them.
 - `write_file` refuses to damage an existing file: placeholders like "... existing code ...", thinking text, or cutting a large file to a fraction (seen in Continue/Cline issues with Qwen models).
@@ -17,6 +17,9 @@
 - The fallback for broken tool-call JSON respects `agent.toolMode: native`.
 - C-only skills (cantata-unit-test, freertos, zephyr-rtos, rtos-firmware, jlink-debugging, autosar) are scoped to C/C++ files and python-tooling to Python.
 - Eval: same recovery as the extension, `--think` to leave thinking on, nudge count in the report.
+- New skill test-case-design: positive, negative and boundary cases, black-box (equivalence partitioning, boundary values, decision table, state transition, pairwise; ISO/IEC/IEEE 29119-4) and white-box (statement, branch, MC/DC; ISO 26262-6 Tables 7-12). The test tool skills point to it, and "Generate tests" asks for positive, negative and boundary cases.
+- Standards skills reviewed against current editions: automotive-spice uses ASPICE 4.0 process names, misra-c covers MISRA C:2023/2025 and MISRA Compliance:2020, iso-26262 and iso-21434 name their editions. New skills: sotif-iso-21448, iec-61508-functional-safety (with IEC 61511, IEC 62061, EN 50716, IEC 62304, DO-178C), sei-cert-c, misra-cpp (MISRA C++:2023 / AUTOSAR C++14), iso-25010-quality-model. 90 built-in skills.
+- Eval (gemma4:12b): 20/23 tasks solved, 0 failed edits.
 
 ## 0.14.6
 - Agent: when Ollama rejects a broken tool call ("invalid arguments in call to tool ... repair failed", HTTP 500, seen with gemma4), the step is asked again with the tools in the prompt and the call is read from the text, instead of stopping the run.
