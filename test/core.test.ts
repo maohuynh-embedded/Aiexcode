@@ -1018,11 +1018,14 @@ test("extractSearchReplace: edge cases", () => {
 
 test("nudgeFor: when a local model ends a step without a tool call", () => {
   const s = { changed: 0, nudges: 0, stepsLeft: 5, canWrite: true };
-  assert.match(nudgeFor({ text: "", stop: "end" }, s)!, /without doing the task/);
-  assert.match(nudgeFor({ text: "partial", stop: "max_tokens" }, s)!, /one tool call/);
-  assert.match(nudgeFor({ text: "", stop: "end" }, { ...s, changed: 2 })!, /summary/);
+  assert.equal(nudgeFor({ text: "", stop: "end" }, s)!.kind, "empty");
+  assert.match(nudgeFor({ text: "", stop: "max_tokens" }, s)!.message, /without doing the task/);
+  assert.equal(nudgeFor({ text: "partial answer", stop: "max_tokens" }, s)!.kind, "cut");
+  assert.match(nudgeFor({ text: "", stop: "end" }, { ...s, changed: 2 })!.message, /summary/);
+  // plan mode: no write tools named
+  assert.doesNotMatch(nudgeFor({ text: "", stop: "end" }, { ...s, canWrite: false })!.message, /write_file/);
   const code = "Here is the test:\n```ts\n" + "line\n".repeat(10) + "```";
-  assert.match(nudgeFor({ text: code, stop: "end" }, s)!, /write_file/);
+  assert.equal(nudgeFor({ text: code, stop: "end" }, s)!.kind, "printed");
   assert.equal(nudgeFor({ text: code, stop: "end" }, { ...s, changed: 1 }), undefined);
   assert.equal(nudgeFor({ text: code, stop: "end" }, { ...s, canWrite: false }), undefined);
   assert.equal(nudgeFor({ text: "Done. Tests pass.", stop: "end" }, s), undefined);
@@ -1055,4 +1058,49 @@ test("checkOverwrite blocks write_file that would damage a file", () => {
   assert.match(checkOverwrite(big, "int a;\n")!, /shrink 60 lines to 1/);
   assert.match(checkOverwrite(undefined, "<think>hmm</think>code")!, /think/);
   assert.equal(checkOverwrite(big, big.replace("return 3", "return 4")), undefined);
+});
+
+import { readLines, silentServerError } from "../src/providers/types";
+import { isContinue } from "../src/agentCore";
+import { projectToolsFrom } from "../src/skillsCore";
+
+test("readLines stops a silent stream", async () => {
+  const stuck = new Response(new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode('{"a":1}\n')); } }));
+  const got: string[] = [];
+  await assert.rejects(async () => {
+    for await (const l of readLines(stuck, { firstMs: 200, idleMs: 50 })) got.push(l);
+  }, /No data from the AI server/);
+  assert.deepEqual(got, ['{"a":1}']);
+  assert.ok(isConnectionError(silentServerError(1)));
+  const ok = new Response('x\ny\n');
+  const all: string[] = [];
+  for await (const l of readLines(ok, { firstMs: 200, idleMs: 50 })) all.push(l);
+  assert.deepEqual(all, ["x", "y"]);
+});
+
+test("isContinue", () => {
+  for (const s of ["tiếp tục", "Tiếp tục đi", "tiep tuc", "continue", "Go on please", "làm tiếp"]) assert.ok(isContinue(s), s);
+  for (const s of ["tạo test cho tiếp tục", "how do I continue a loop in C", "fix the bug"]) assert.ok(!isContinue(s), s);
+});
+
+test("skills: UT abbreviation, plurals, requires and project tools", () => {
+  assert.ok(words("tạo test case UT").includes("unit"));
+  assert.ok(words("tests").includes("test"));
+  const mk = (name: string, desc: string, extra = "") => parseSkill(`/s/${name}/SKILL.md`, `---\nname: ${name}\ndescription: ${desc}\n${extra}---\nbody`)!;
+  const skills = [
+    mk("cantata-unit-test", "Cantata unit test for C", "languages: [c]\nrequires: [cantata]\n"),
+    mk("googletest", "GoogleTest unit test for C and C++", "languages: [c, cpp]\n"),
+    mk("unity-cmock-ceedling", "Unity CMock Ceedling unit test for C", "languages: [c]\n"),
+  ];
+  const pick = (q: string, tools: string[]) => selectSkills(skills, q, { languages: ["c"], tools, maxAuto: 1 }).selected.map((s) => s.name);
+  // Cantata is not picked unless asked for or used by the project.
+  assert.notDeepEqual(pick("viết unit test cho hàm crc8", []), ["cantata-unit-test"]);
+  assert.deepEqual(pick("viết unit test cho hàm crc8", ["cantata"]), ["cantata-unit-test"]);
+  assert.deepEqual(pick("viết unit test bằng cantata", []), ["cantata-unit-test"]);
+  // The project's own framework wins.
+  assert.deepEqual(pick("viết unit test cho hàm crc8", ["ceedling", "unity"]), ["unity-cmock-ceedling"]);
+  assert.deepEqual(pick("write unit tests", ["googletest", "gtest"]), ["googletest"]);
+  assert.deepEqual(projectToolsFrom(["CMakeLists.txt"], { a: "target_link_libraries(t GTest::gtest_main)" }), ["googletest", "gtest"]);
+  assert.ok(projectToolsFrom(["project.yml"]).includes("ceedling"));
+  assert.ok(projectToolsFrom(["package.json"], { p: '{"devDependencies":{"vitest":"^2"}}' }).includes("vitest"));
 });

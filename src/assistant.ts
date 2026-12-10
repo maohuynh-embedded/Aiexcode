@@ -70,11 +70,16 @@ export async function pickSkills(deps: AssistantDeps, question: string, language
   const lang = language ?? ed?.document.languageId;
   const ctxFiles = [...files, ...(ed && ed.document.uri.scheme === "file" ? [vscode.workspace.asRelativePath(ed.document.uri, false)] : [])];
   const auto = c.get<boolean>("skills.autoSelect", true) && !mentionedSkills(question).length;
-  const [projectLangs, semantic] = await Promise.all([deps.skills.projectLanguages(), auto ? deps.skills.similarity(stripMentions(question, [])) : undefined]);
+  const [projectLangs, semantic, tools] = await Promise.all([
+    deps.skills.projectLanguages(),
+    auto ? deps.skills.similarity(stripMentions(question, [])) : undefined,
+    auto ? deps.skills.projectTools() : Promise.resolve([]),
+  ]);
   const { selected, mentioned } = selectSkills(deps.skills.all, question, {
     languages: contextLanguages(lang, projectLangs),
     files: ctxFiles,
     semantic,
+    tools,
     auto: c.get<boolean>("skills.autoSelect", true),
     maxAuto: c.get<number>("skills.maxAuto", 2),
   });
@@ -266,7 +271,7 @@ async function runLocal(
 ): Promise<{ ok: boolean; aborted: boolean; text: string }> {
   const signal = sink.begin({ location: "local", model: local.profile.modelId, reason, skills: job.skills?.map((s) => s.name) });
   // Context window: as big as the input needs, up to the model's limit and the user's cap.
-  const cap = Math.min(local.profile.contextLength ?? 8192, cfg().get<number>("local.maxContextTokens", 32768));
+  const cap = Math.min(local.profile.contextLength ?? 16384, cfg().get<number>("local.maxContextTokens", 32768));
   const reserve = 2048;
   let messages = messagesOf(job, "local");
   let need = estimateTokens(messages.map((m) => m.content).join("\n")) + reserve;
@@ -289,8 +294,9 @@ async function runLocal(
       deps.log.appendLine(`  split input failed: ${msgOf(err)}`);
     }
   }
-  // Few sizes only: Ollama reloads the model whenever num_ctx changes, which costs seconds to minutes.
-  const contextTokens = Math.min(cap, [8192, 16384, 32768, 65536, 131072].find((x) => x >= need) ?? cap);
+  // One size per model (the same as the agent's): Ollama reloads the model whenever num_ctx changes,
+  // which costs seconds to minutes and drops its prompt cache.
+  const contextTokens = cap;
   const started = Date.now();
   try {
     const res = await local.provider.chat(local.profile.modelId, messages, {

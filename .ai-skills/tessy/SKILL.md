@@ -1,6 +1,7 @@
 ---
 name: tessy
 description: TESSY (Razorcat) unit and integration testing for embedded C/C++: test objects, interface analysis (inputs, outputs, globals), classification tree method CTE for test case design, test data, stub functions, coverage C0/C1/MC/DC, target debugger execution, regression and reports for ISO 26262; viết test TESSY, classification tree
+requires: [tessy]
 languages: [c, cpp]
 globs: ["**/*.c", "**/*.h", "**/*.tmb"]
 ---
