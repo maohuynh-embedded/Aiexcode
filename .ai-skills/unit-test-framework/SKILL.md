@@ -15,3 +15,5 @@ Goal: one command runs all unit tests, fast, on the host, with a clear folder la
 6. **Run it**, fix until green, then add it to CI and the README.
 
 Work module by module (see local-context-budget). Details and templates for each stack: read_skill "unit-test-framework"; per tool: googletest, unity-cmock-ceedling, cpputest, catch2, pytest-testing, jest-vitest, junit-mockito, dotnet-xunit-nunit (see unit-test-tool-selection).
+
+Design the cases first (positive, negative, boundary; equivalence classes, decision tables, state transitions; MC/DC when required): see test-case-design.

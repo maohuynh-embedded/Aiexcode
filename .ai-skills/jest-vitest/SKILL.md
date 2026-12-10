@@ -13,3 +13,5 @@ globs: ["**/*.test.ts", "**/*.spec.ts", "**/*.test.tsx", "**/*.test.js", "**/vit
 7. **Snapshots** only for stable, reviewed output; never update them blindly (`-u`) to make a failure go away.
 8. **UI**: React Testing Library, query by role/text (`getByRole("button", {name: /save/i})`), `userEvent` for interaction; jsdom/happy-dom environment.
 9. **Run**: `npx vitest run` / `npx jest`; one file or name: `vitest run parser -t "short buffer"`; coverage `--coverage` (v8); CI reporter `--reporter=junit`.
+
+Design the cases first (positive, negative, boundary; equivalence classes, decision tables, state transitions; MC/DC when required): see test-case-design.

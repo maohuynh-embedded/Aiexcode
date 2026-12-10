@@ -13,3 +13,5 @@ Unit tests (UT) check one module with its dependencies faked. Integration tests 
 7. **Traceability**: each IT case references the requirement/interface ID it verifies (ASPICE SWE.5/SYS.4); export results as JUnit XML for reports.
 
 Embedded: SIL first (same code on host with simulated HAL), then HIL for timing, electrical and diagnostics (UDS) — see can-bus-and-uds, test-automation, test-reporting.
+
+Design the cases first (positive, negative, boundary; equivalence classes, decision tables, state transitions; MC/DC when required): see test-case-design.

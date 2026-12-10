@@ -13,3 +13,5 @@ globs: ["**/*.c", "**/*.h", "**/*.tmb"]
 7. **Regression**: after code changes, TESSY shows interface changes and which test cases must be reused or updated; keep the TESSY project/backup files and reports (HTML/XML/PDF) in version control or the release archive; command line (tessycmd) runs batch tests in CI.
 
 Copy the style of existing TESSY projects; names and options differ by version.
+
+Design the cases first (positive, negative, boundary; equivalence classes, decision tables, state transitions; MC/DC when required): see test-case-design.

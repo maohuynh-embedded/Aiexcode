@@ -16,3 +16,5 @@ globs: ["**/*_test.cc", "**/*_test.cpp", "**/*Test.cpp", "**/test/**/*.cpp", "**
 10. **Coverage**: build with `--coverage -O0`, run tests, `gcovr -r . --html-details cov.html` (or lcov).
 
 Done when: `ctest` is green, new behavior has a failing-then-passing test, and the coverage of the changed file did not drop. Examples: read_skill "googletest".
+
+Design the cases first (positive, negative, boundary; equivalence classes, decision tables, state transitions; MC/DC when required): see test-case-design.

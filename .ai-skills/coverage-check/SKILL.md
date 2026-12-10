@@ -13,3 +13,5 @@ description: Code coverage: measure statement, branch/decision and MC/DC coverag
 6. **On target hardware**: coverage on the host build is the norm; for target coverage use tool support (Cantata, CTC++ target mode, gcov with semihosting/dump of `.gcda` via debugger).
 
 Coverage shows what is not tested; 100% does not prove correctness — check assertions are meaningful.
+
+Design the cases first (positive, negative, boundary; equivalence classes, decision tables, state transitions; MC/DC when required): see test-case-design.

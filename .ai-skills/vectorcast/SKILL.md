@@ -14,3 +14,5 @@ globs: ["**/*.tst", "**/*.env", "**/*.vcm", "**/*.c", "**/*.cpp"]
 8. **Regression**: re-run all environments when a unit changes; VectorCAST/Manage tracks results per build.
 
 Keep exact command and file names from your installed version; copy the style of existing `.tst` scripts in the project. Concepts map to Cantata (stub/isolate/wrapper) and Tessy: see unit-test-tool-selection.
+
+Design the cases first (positive, negative, boundary; equivalence classes, decision tables, state transitions; MC/DC when required): see test-case-design.

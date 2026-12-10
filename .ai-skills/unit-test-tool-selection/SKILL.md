@@ -20,3 +20,5 @@ description: Choosing and mapping unit test tools across languages and safety le
 5. **Coverage evidence**: statement + branch for most code; MC/DC where the safety level requires it; every uncovered item is either tested or justified (see coverage-check, test-reporting).
 
 For the details of one tool, load its skill: googletest, unity-cmock-ceedling, cpputest, catch2, pytest-testing, jest-vitest, junit-mockito, dotnet-xunit-nunit, cantata-unit-test, vectorcast, tessy, ldra-parasoft.
+
+Design the cases first (positive, negative, boundary; equivalence classes, decision tables, state transitions; MC/DC when required): see test-case-design.

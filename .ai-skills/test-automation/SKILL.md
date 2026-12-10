@@ -9,3 +9,5 @@ description: Automate tests and test runs: pytest, unit and integration tests, h
 5. **Flaky tests**: never just retry; find the cause (timing, shared state, order). Quarantine with an issue link if needed.
 6. **CI**: run on every push; cache dependencies; publish reports and coverage; nightly long/HIL runs.
 7. **Data-driven**: test vectors in CSV/JSON next to the tests; requirement IDs in test names or markers for traceability.
+
+Design the cases first (positive, negative, boundary; equivalence classes, decision tables, state transitions; MC/DC when required): see test-case-design.
