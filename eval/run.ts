@@ -214,7 +214,7 @@ async function runTask(provider: OllamaProvider, model: string, task: Task, run:
           stats.nudges++;
           thinkNext = false;
           if (res.text.trim()) messages.push({ role: "assistant", content: res.text });
-          messages.push({ role: "user", content: nudge });
+          messages.push({ role: "user", content: nudge.message });
           continue;
         }
         stats.stopped = "answered";

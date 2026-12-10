@@ -1,7 +1,7 @@
 import * as os from "os";
 import * as vscode from "vscode";
 import { t } from "./i18n";
-import { parseSkill, projectLanguagesFrom, Skill } from "./skillsCore";
+import { parseSkill, projectLanguagesFrom, projectToolsFrom, Skill } from "./skillsCore";
 
 const MAX_FILES = 600;
 
@@ -105,6 +105,29 @@ export class SkillLibrary implements vscode.Disposable {
   private langs: string[] | undefined;
   private langsAt = 0;
   /** Languages of the workspace, from marker files (Cargo.toml, CMakeLists.txt, pyproject.toml...). */
+  private tools: string[] | undefined;
+  private toolsAt = 0;
+  /** Test/build tools the project uses (googletest, ceedling, vitest, pytest, cantata, vectorcast...). */
+  async projectTools(): Promise<string[]> {
+    if (this.tools && Date.now() - this.toolsAt < 120_000) return this.tools;
+    const skip = "**/{node_modules,.git,target,build,dist,out}/**";
+    const [markers, configs] = await Promise.all([
+      vscode.workspace.findFiles("**/{project.yml,AllTests.cpp,conftest.py,pytest.ini,*.tst,*.tmb}", skip, 50),
+      vscode.workspace.findFiles("{,*/}{CMakeLists.txt,package.json,Makefile,pyproject.toml,requirements*.txt,*.mk}", skip, 30),
+    ]);
+    const contents: Record<string, string> = {};
+    for (const u of configs) {
+      try {
+        contents[u.fsPath] = new TextDecoder().decode(await vscode.workspace.fs.readFile(u)).slice(0, 50_000);
+      } catch {
+        // unreadable
+      }
+    }
+    this.tools = projectToolsFrom([...markers, ...configs].map((u) => vscode.workspace.asRelativePath(u, false)), contents);
+    this.toolsAt = Date.now();
+    return this.tools;
+  }
+
   async projectLanguages(): Promise<string[]> {
     if (this.langs && Date.now() - this.langsAt < 120_000) return this.langs;
     const found = await vscode.workspace.findFiles(

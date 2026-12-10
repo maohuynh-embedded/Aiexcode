@@ -4,7 +4,7 @@ import * as path from "path";
 import * as vscode from "vscode";
 import { answerLang, anyPrivate, AnswerSink, AssistantDeps, gather, Mode, pickSkills, runJob } from "./assistant";
 import { t } from "./i18n";
-import { ChatMessage, estimateTokens, ImageInput } from "./providers/types";
+import { AgentMessage, ChatMessage, estimateTokens, ImageInput } from "./providers/types";
 import { FileIndex } from "./mentions";
 import { AuditFile, auditReport } from "./auditCore";
 import { OllamaProvider } from "./providers/ollama";
@@ -16,7 +16,7 @@ import { applyWithDiff, ApplyTarget, resolveWorkspacePath, runInTerminal, writeF
 import { sameLanguage } from "./textUtil";
 import { AgentUI, Decision, runAgent } from "./agent";
 import type { Permission, Todo } from "./agentCore";
-import { agentHistoryTurn } from "./agentCore";
+import { agentHistoryTurn, isContinue } from "./agentCore";
 import { CheckpointStore, FileChange } from "./checkpoints";
 
 type FromWebview =
@@ -96,6 +96,8 @@ export class ChatView implements vscode.WebviewViewProvider, AnswerSink, AgentUI
   private waiters: (() => void)[] = [];
   private history: ChatMessage[] = [];
   private lastTodos: Todo[] = [];
+  /** Messages of the last agent run, for "continue". */
+  private lastRun: (() => AgentMessage[]) | undefined;
   private current?: { ctrl: AbortController; text: string };
   private busy = false;
   private deps?: AssistantDeps;
@@ -240,6 +242,7 @@ export class ChatView implements vscode.WebviewViewProvider, AnswerSink, AgentUI
   /** Rebuilds the model history from the shown items (after a rewind). */
   private rebuildHistory(): void {
     this.history = [];
+    this.lastRun = undefined;
     let q = "";
     for (const it of this.session.items) {
       if (it.kind === "user") q = it.text;
@@ -343,6 +346,7 @@ export class ChatView implements vscode.WebviewViewProvider, AnswerSink, AgentUI
     void this.saveSession();
     this.session = ChatView.emptySession();
     this.history = [];
+    this.lastRun = undefined;
     this.targets.clear();
     this.post({ type: "clear" });
   }
@@ -889,7 +893,12 @@ export class ChatView implements vscode.WebviewViewProvider, AnswerSink, AgentUI
     const picked = await pickSkills(this.deps, question, g?.language, files.map((f) => (typeof f === "string" ? f : vscode.workspace.asRelativePath(f as vscode.Uri, false))));
     const history = this.history.slice(-MAX_HISTORY);
     const workLog: string[] = [];
+    const prevTodos = this.lastTodos;
     this.lastTodos = [];
+    // "tiếp tục" / "continue" right after an agent run goes on from that run's messages.
+    const resume = permission !== "ask" && this.lastRun && isContinue(question) ? this.lastRun() : undefined;
+    if (resume) this.lastTodos = prevTodos;
+    this.lastRun = undefined;
     const answer =
       permission === "ask"
         ? await runJob(
@@ -908,6 +917,8 @@ export class ChatView implements vscode.WebviewViewProvider, AnswerSink, AgentUI
           )
         : await runAgent(this.deps, this, this, {
             workLog,
+            resume,
+            keepMessages: (read) => (this.lastRun = read),
             question: picked.question,
             context,
             history,

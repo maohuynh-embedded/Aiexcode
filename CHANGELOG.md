@@ -1,6 +1,11 @@
 # Changelog
 
 ## Unreleased
+- "tiếp tục" / "continue" right after an agent run goes on from that run's own messages (files read, command output), instead of starting over.
+- A local AI server that stops sending data (e.g. Ollama stuck in "Stopping...") no longer hangs the chat: after 5 min without a first byte or 2 min of silence the request fails with a clear message and is retried once.
+- Thinking stays off for the rest of an agent run once a model used its whole output on thinking; a cut-off answer is continued instead of replaced; the "no answer" message stays in the chat.
+- Chat and agent use the same Ollama context size per model, so switching between them does not reload the model.
+- Skill picking: "UT/IT/ST" and plurals are understood; the project's own test tool (GoogleTest, Ceedling, CppUTest, Catch2, pytest, Jest/Vitest...) is preferred; commercial tool skills (Cantata, VectorCAST, TESSY, LDRA/Parasoft) are picked only when asked for or used by the project (`requires`).
 - Skills ship inside the extension (84 skills; `skills.builtin`): no skill pack to unzip. A project or user skill with the same name wins.
 - New skills: pull-request-workflow, gitlab-workflow, v-model-development, scrum-agile, release-versioning.
 - "Continue" works after an agent run: the chat history keeps the steps the agent took and its unfinished tasks, also when the run ended without a summary; the agent is told not to redo them.

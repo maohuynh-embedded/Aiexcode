@@ -617,22 +617,31 @@ export function agentSystemPrompt(root: string, platform: string, lang: string, 
 
 /**
  * What to tell a local model that ended a step without a tool call, or undefined to accept the end.
- * Cases: an empty reply or one cut by the output limit (often all spent on thinking), and code printed
- * in the answer instead of being written to a file while nothing has been changed yet.
+ * - "empty": no answer at all, or the whole output went to thinking (cut with no text);
+ * - "cut": a real answer cut by the output limit: ask it to go on where it stopped;
+ * - "printed": code printed in the answer instead of written to a file while nothing was changed yet.
  */
-export function nudgeFor(r: { text: string; stop: string }, s: { changed: number; nudges: number; stepsLeft: number; canWrite: boolean }): string | undefined {
+export function nudgeFor(
+  r: { text: string; stop: string },
+  s: { changed: number; nudges: number; stepsLeft: number; canWrite: boolean },
+): { kind: "empty" | "cut" | "printed"; message: string } | undefined {
   if (s.nudges >= 2 || s.stepsLeft <= 0) return undefined;
   const text = r.text.trim();
-  if (!text || r.stop === "max_tokens") {
-    return s.changed > 0
-      ? "Your reply was empty or cut off. If the task is done, reply with a short summary; otherwise do the next step now with one tool call."
-      : "You stopped without doing the task. Do the next step now with one tool call (for example write_file to create the file). Keep the content short; do not explain first.";
+  const act = s.canWrite
+    ? "Do the next step now with one tool call (for example write_file to create a file or edit_file to change one)."
+    : "Do the next step now with one tool call (read_file, search_text, repo_map), or give your answer.";
+  if (!text) {
+    return {
+      kind: "empty",
+      message: s.changed > 0 ? "Your reply was empty. If the task is done, reply with a short summary; otherwise " + act[0].toLowerCase() + act.slice(1) : `You stopped without doing the task. ${act} Keep it short; do not explain first.`,
+    };
   }
+  if (r.stop === "max_tokens") return { kind: "cut", message: "Your reply was cut off by the output limit. Continue exactly where it stopped, without repeating; if code is long, save it with a tool instead of printing it." };
   const code = /```[^\n]*\n([\s\S]*?)```/g;
   let longest = 0;
   for (let m = code.exec(text); m; m = code.exec(text)) longest = Math.max(longest, m[1].split("\n").length);
   if (s.canWrite && s.changed === 0 && longest >= 8) {
-    return "Do not print the code for the user. Save it in the project yourself: write_file for a new file, edit_file to change an existing one. Then run the check.";
+    return { kind: "printed", message: "Do not print the code for the user. Save it in the project yourself: write_file for a new file, edit_file to change an existing one. Then run the check." };
   }
   return undefined;
 }
@@ -672,4 +681,10 @@ export function checkOverwrite(oldText: string | undefined, newText: string): st
     return `This would shrink ${oldLines} lines to ${newLines}. If you meant to change only a part, use edit_file. If removing the rest is intended, delete it with edit_file in steps.`;
   }
   return undefined;
+}
+
+/** "tiếp tục", "tiếp đi", "continue", "go on"... : the user wants the last agent run to go on. */
+export function isContinue(text: string): boolean {
+  const s = text.trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d");
+  return s.length < 60 && /^(tiep tuc|tiep di|tiep|lam tiep|chay tiep|continue|go on|keep going|resume|carry on)\b/.test(s);
 }
