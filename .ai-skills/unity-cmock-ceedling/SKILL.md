@@ -13,3 +13,5 @@ globs: ["**/test_*.c", "**/project.yml", "**/*.c", "**/*.h"]
 7. **Plain Unity without Ceedling**: compile `unity.c` + module + test + a runner (`generate_test_runner.rb` or a hand-written `main` with `UNITY_BEGIN(); RUN_TEST(test_x); return UNITY_END();`).
 
 Done when `ceedling test:all` passes and gcov shows the new branches covered. Templates: read_skill "unity-cmock-ceedling".
+
+Design the cases first (positive, negative, boundary; equivalence classes, decision tables, state transitions; MC/DC when required): see test-case-design.

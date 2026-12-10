@@ -11,3 +11,5 @@ globs: ["**/src/test/**/*.java", "**/src/test/**/*.kt", "**/build.gradle*", "**/
 5. **Mockito**: `@ExtendWith(MockitoExtension.class)`, `@Mock Repo repo; @InjectMocks Service svc;` stub `when(repo.find(1)).thenReturn(Optional.of(u));` verify `verify(repo).save(argThat(u -> u.active()))`; `ArgumentCaptor` to inspect arguments. Strict stubs fail on unused stubbing: remove it instead of switching to lenient.
 6. **Kotlin**: MockK (`every { repo.find(1) } returns u`, `verify { ... }`), `coEvery` for suspend functions, `runTest` for coroutines.
 7. **Coverage**: JaCoCo (`./gradlew test jacocoTestReport`); reports in `build/reports/`. Test XML in `build/test-results/test/` for CI.
+
+Design the cases first (positive, negative, boundary; equivalence classes, decision tables, state transitions; MC/DC when required): see test-case-design.

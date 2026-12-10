@@ -15,3 +15,5 @@ globs: ["**/*.c", "**/*.cpp", "**/*.h"]
 6. **CI**: run headless (LDRA command line `contestbed` / Parasoft `cpptestcli -config ... -report`), fail the job on new violations or failed tests, publish reports; keep tool qualification kits and versions recorded for the safety case.
 
 Exact commands and macro names depend on the installed version; follow the project's existing configuration files.
+
+Design the cases first (positive, negative, boundary; equivalence classes, decision tables, state transitions; MC/DC when required): see test-case-design.

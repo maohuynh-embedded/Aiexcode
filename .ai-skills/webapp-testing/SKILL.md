@@ -14,3 +14,5 @@ Use Playwright scripts (Python or Node) to check a local web app.
 Report what was checked, what failed (with the screenshot path and error text).
 
 Adapted from Anthropic's webapp-testing skill (Apache-2.0).
+
+Design the cases first (positive, negative, boundary; equivalence classes, decision tables, state transitions; MC/DC when required): see test-case-design.

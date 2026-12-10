@@ -2,6 +2,8 @@
 name: iso-21434-cybersecurity
 description: ISO/SAE 21434 automotive cybersecurity and UN R155: TARA, threat analysis, attack feasibility, cybersecurity goals, CAL; an ninh mạng ô tô, bảo mật xe
 ---
+Edition: ISO/SAE 21434:2021 (with UN R155 CSMS and R156 software update; ISO/PAS 5112 for audits). Industrial and IT/OT components: IEC 62443 (4-1 secure development, 4-2 component requirements, security levels SL 1–4).
+
 **TARA (clause 15)** per item:
 1. Item definition and **assets** with cybersecurity properties (confidentiality, integrity, availability).
 2. **Damage scenarios** and **impact rating** in four categories – Safety, Financial, Operational, Privacy – each Severe / Major / Moderate / Negligible.

@@ -12,3 +12,5 @@ globs: ["**/*test*.cpp", "**/tests/**/*.cpp"]
 6. **BDD style** when requirements are written as behavior: `SCENARIO` / `GIVEN` / `WHEN` / `THEN`.
 7. **Mocks**: Catch2 has none; use hand-written fakes behind an interface, or add trompeloeil/FakeIt if the project already uses them.
 8. **CI**: `./tests --reporter junit --out ut.xml`; `--order rand` to find order dependence.
+
+Design the cases first (positive, negative, boundary; equivalence classes, decision tables, state transitions; MC/DC when required): see test-case-design.

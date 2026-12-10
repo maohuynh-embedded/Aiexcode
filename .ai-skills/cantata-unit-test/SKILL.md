@@ -19,3 +19,5 @@ Cantata generates a C/C++ test script per source file under test and builds it w
 7. **Reports**: export HTML/XML/ASCII; keep test scripts and reports in version control with the software version for ISO 26262/ASPICE evidence (Cantata has a tool qualification kit).
 
 Keep the exact macro names from your Cantata version's generated script and manual (they differ by version); copy the style of existing scripts in the project. For C modules without Cantata, the same structure works with Unity + CMock or GoogleTest; other qualified tools (VectorCAST, TESSY, LDRA, Parasoft) use the same concepts: see unit-test-tool-selection.
+
+Design the cases first (positive, negative, boundary; equivalence classes, decision tables, state transitions; MC/DC when required): see test-case-design.

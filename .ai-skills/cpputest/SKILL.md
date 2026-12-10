@@ -13,3 +13,5 @@ globs: ["**/*Test.cpp", "**/tests/**/*.cpp", "**/AllTests.cpp"]
 7. **Run**: `./AllTests -v` (verbose), `-g Group` / `-n Name` to filter, `-ojunit` for CI XML, `-r 10` to repeat.
 
 Done when all groups pass with no leaks reported.
+
+Design the cases first (positive, negative, boundary; equivalence classes, decision tables, state transitions; MC/DC when required): see test-case-design.

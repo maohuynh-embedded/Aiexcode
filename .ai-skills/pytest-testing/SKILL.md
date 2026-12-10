@@ -13,3 +13,5 @@ globs: ["**/test_*.py", "**/*_test.py", "**/conftest.py", "**/pyproject.toml"]
 7. **Run and debug**: `pytest -x --lf` (stop at first failure, rerun failed), `-k name`, `-vv`, `--pdb`; coverage `pytest --cov=app --cov-branch --cov-report=term-missing --cov-report=xml`; CI `--junitxml=report.xml`.
 
 Done when `pytest` is green and `--cov` shows the new code covered.
+
+Design the cases first (positive, negative, boundary; equivalence classes, decision tables, state transitions; MC/DC when required): see test-case-design.

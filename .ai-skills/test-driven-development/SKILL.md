@@ -19,3 +19,5 @@ Good tests:
 For a bug: first a test that reproduces it (fails), then the fix (passes). Keep the test.
 
 Before saying "tests pass": run the test command now and read the result (count of pass/fail). For existing projects, use the project's runner and style (look at one existing test file first).
+
+Design the cases first (positive, negative, boundary; equivalence classes, decision tables, state transitions; MC/DC when required): see test-case-design.
