@@ -2,7 +2,7 @@
   "name": "local-ai-router",
   "displayName": "%displayName%",
   "description": "%description%",
-  "version": "0.14.6",
+  "version": "0.14.7",
   "publisher": "maohuynh",
   "license": "MIT",
   "icon": "media/icon.png",
@@ -832,7 +832,7 @@
   "scripts": {
     "build": "esbuild src/extension.ts --bundle --platform=node --format=cjs --target=node18 --external:vscode --outfile=dist/extension.js --sourcemap --minify && esbuild src/webview/chat.ts --bundle --platform=browser --format=iife --target=es2020 --outfile=media/chat.js --minify",
     "typecheck": "tsc --noEmit",
-    "package": "npm run build && vsce package --no-dependencies -o release/vsix/",
+    "package": "npm run build && node -e \"require('fs').mkdirSync('release/vsix',{recursive:true})\" && vsce package --no-dependencies -o release/vsix/",
     "test": "esbuild test/core.test.ts --bundle --platform=node --format=cjs --outfile=out/core.test.js --log-level=error && node --test out/core.test.js",
     "publish": "npm run build && vsce publish --no-dependencies",
     "eval": "esbuild eval/run.ts --bundle --platform=node --format=cjs --outfile=out/eval.js --log-level=error && node out/eval.js"
